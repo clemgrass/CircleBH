@@ -12,6 +12,7 @@ from circlebh.datafile import DataFileError
 from circlebh.settings import (
     AccessibilitySettings,
     AudioSettings,
+    BulletSettings,
     CameraSettings,
     ControlsSettings,
     DebugSettings,
@@ -26,6 +27,7 @@ VALIDO = {
     "debug": {"show_hitboxes": False, "start_section": ""},
     "audio": {"music": True, "volume": 0.8, "base_volume": 1.0, "game_volume": 1.0},
     "accessibility": {"invert_colors": False},
+    "bullets": {"fade": 0.2},
 }
 
 
@@ -68,6 +70,7 @@ def test_lee_el_valor_del_archivo(tmp_path: Path) -> None:
                 "game_volume": 1,
             },
             "accessibility": {"invert_colors": True},
+            "bullets": {"fade": 0.5},
         }
     )
     assert load_settings(escribir(tmp_path, texto)) == Settings(
@@ -76,6 +79,7 @@ def test_lee_el_valor_del_archivo(tmp_path: Path) -> None:
         debug=DebugSettings(show_hitboxes=True, start_section="infinito"),
         audio=AudioSettings(music=False, volume=0.5, base_volume=0.25, game_volume=1.0),
         accessibility=AccessibilitySettings(invert_colors=True),
+        bullets=BulletSettings(fade=0.5),
     )
 
 
@@ -139,6 +143,27 @@ def test_volumen_fuera_de_rango_nombra_el_campo(
 ) -> None:
     error = falla_en(escribir(tmp_path, con("audio", campo, valor)))
     assert error.field == f"audio.{campo}"
+
+
+# --- El fundido de la bala (#123) ---
+
+
+def test_settings_del_paquete_traen_fade() -> None:
+    assert load_settings().bullets.fade == 0.2
+
+
+@pytest.mark.parametrize("valor", [0, 1])
+def test_fundido_en_los_bordes_vale(tmp_path: Path, valor: float) -> None:
+    # Con 0 no se apaga; con 1, se apaga durante toda su vida.
+    path = escribir(tmp_path, con("bullets", "fade", valor))
+    assert load_settings(path).bullets.fade == valor
+
+
+@pytest.mark.parametrize("valor", [-0.1, 1.1, math.nan])
+def test_fade_fuera_de_0_1_se_rechaza(tmp_path: Path, valor: float) -> None:
+    # Negativo.
+    error = falla_en(escribir(tmp_path, con("bullets", "fade", valor)))
+    assert error.field == "bullets.fade"
 
 
 # --- Zona muerta ---

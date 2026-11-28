@@ -24,6 +24,7 @@ from pygame.math import Vector2
 from circlebh.balance import (
     AdvanceTerm,
     BounceHit,
+    BurstEnd,
     CardSpec,
     CentroidAim,
     ChainHit,
@@ -45,6 +46,7 @@ from circlebh.balance import (
     PushHit,
     RankedAim,
     RefractHit,
+    ReturnEnd,
     RhythmCadence,
     RotatedSpread,
     SectorsSpread,
@@ -52,6 +54,7 @@ from circlebh.balance import (
     SplitHit,
     StepAim,
     WeaponSpec,
+    WrapEnd,
 )
 from circlebh.datafile import Json, dump
 from circlebh.render.palette import Palette
@@ -317,6 +320,7 @@ def _draw_back(
                 birth_formula(view.weapon),
                 path_notes(view.weapon),
                 hit_notes(view.weapon),
+                end_notes(view.weapon),
             ]
     _centered(surface, formula, 20, 0.2, viewport, fg)
     height = 0.27
@@ -483,6 +487,22 @@ def weapon_formula(spec: WeaponSpec, name: str) -> str:
     if any(isinstance(term, SpinTerm) for term in spec.path):
         body = f"R(Ωt)·[{body}]"
     return f"{name}(t) = {start} + {body}"
+
+
+def end_notes(spec: WeaponSpec) -> str:
+    """Qué hace el arma al terminar, en una línea: `Termina: estalla en 5`. Vacío si
+    desaparece (con su fundido) y no tiene duración."""
+    parts: list[str] = []
+    match spec.end:
+        case BurstEnd(count=m):
+            parts.append(f"estalla en {m}")
+        case ReturnEnd():
+            parts.append("vuelve a ti")
+        case WrapEnd(count=w):
+            parts.append(f"reaparece {w} " + ("vez" if w == 1 else "veces"))
+    if spec.lifetime > 0:
+        parts.append(f"dura {number(spec.lifetime)} s")
+    return "Termina: " + " · ".join(parts) if parts else ""
 
 
 def hit_notes(spec: WeaponSpec) -> str:

@@ -13,14 +13,19 @@ from circlebh.balance import (
     BALANCE,
     AdvanceTerm,
     BounceHit,
+    BurstEnd,
     ChainHit,
+    DragTerm,
+    EndSpec,
     HitSpec,
     OrbitHit,
     PierceHit,
     PushHit,
     RefractHit,
+    ReturnEnd,
     SplitHit,
     WeaponSpec,
+    WrapEnd,
 )
 from circlebh.world.bullets import Bullet
 from circlebh.world.context import WeaponContext
@@ -45,7 +50,8 @@ def enemigo(x: float, y: float) -> Enemy:
 
 def contexto(enemigos: list[Enemy], jugador: Vector2 | None = None) -> WeaponContext:
     return WeaponContext(
-        player_position=jugador or Vector2(5000, 5000),
+        # `Vector2()` es falso: se compara con `None` y no con `or`.
+        player_position=Vector2(5000, 5000) if jugador is None else jugador,
         player_velocity=Vector2(),
         player_radius=12.0,
         player_speed=240.0,
@@ -450,6 +456,135 @@ def test_el_arma_quita_lines_por_golpe() -> None:
     golpes = correr(weapon, [hexagono], 30)
     assert len(golpes) == 3
     assert len(hexagono.edges) == 3
+
+
+# --- Termina: el estallido (T2) ---
+
+
+def con_final(final: EndSpec) -> WeaponSpec:
+    return replace(RECTA, end=final)
+
+
+def test_estallido_suelta_m_al_vencer() -> None:
+    # Vence a 700, en el paso 140: ahí suelta 3 puntos en `C₃`, que nacen en el final.
+    weapon = con_una_bala(
+        con_final(BurstEnd(kind="burst", count=3)), Vector2(), Vector2(1, 0)
+    )
+    correr(weapon, [], 140)
+    assert len(weapon.bullets) == 3
+    assert all(b.position.distance_to(Vector2(700, 0)) < 1e-6 for b in weapon.bullets)
+    angulos = sorted(
+        round(math.degrees(math.atan2(b.direction.y, b.direction.x)))
+        for b in weapon.bullets
+    )
+    assert angulos == [-120, 0, 120]
+
+
+def test_hijas_del_estallido_no_estallan() -> None:
+    # Borde: las hijas terminan con `vanish`, y la cuenta se acaba.
+    weapon = con_una_bala(
+        con_final(BurstEnd(kind="burst", count=3)), Vector2(), Vector2(1, 0)
+    )
+    correr(weapon, [], 140 + 141)
+    assert weapon.bullets == []
+
+
+def test_morir_al_pegar_no_estalla() -> None:
+    # Negativo: el `end` actúa al llegar al alcance o a la duración, no al pegar.
+    weapon = con_una_bala(
+        con_final(BurstEnd(kind="burst", count=3)), Vector2(), Vector2(1, 0)
+    )
+    correr(weapon, [enemigo(100, 0)], 30)
+    assert weapon.bullets == []
+
+
+# --- Termina: volver a ti (T3) ---
+
+
+def correr_con_jugador(weapon: ProjectileWeapon, jugador: Vector2, pasos: int) -> None:
+    for _ in range(pasos):
+        weapon.update(contexto([], jugador))
+
+
+def test_vuelve_y_desaparece_al_tocarte() -> None:
+    vuelve = con_final(ReturnEnd(kind="return"))
+    weapon = con_una_bala(vuelve, Vector2(), Vector2(1, 0))
+    correr_con_jugador(weapon, Vector2(), 140)
+    [hija] = weapon.bullets
+    assert hija.direction.x == pytest.approx(-1.0)
+    # A 300 por segundo, recorre los 700 − 12 hasta tu círculo en unos 138 pasos.
+    correr_con_jugador(weapon, Vector2(), 136)
+    assert weapon.bullets == [hija]
+    correr_con_jugador(weapon, Vector2(), 3)
+    assert weapon.bullets == []
+
+
+def test_si_la_esquivas_vence_en_su_alcance() -> None:
+    # Borde: te corres de su camino y la hija sigue de largo hasta su alcance, y ahí
+    # desaparece sin volver otra vez.
+    vuelve = con_final(ReturnEnd(kind="return"))
+    weapon = con_una_bala(vuelve, Vector2(), Vector2(1, 0))
+    correr_con_jugador(weapon, Vector2(), 140)
+    correr_con_jugador(weapon, Vector2(0, 400), 1)
+    correr_con_jugador(weapon, Vector2(0, 400), 150)
+    assert weapon.bullets == []
+
+
+def test_vuelta_con_rapidez_media() -> None:
+    # Negativo: no vuelve a la rapidez de su último paso. Con roce y 1 s de vida, llega
+    # a 150·(1 − e⁻²) ≈ 129,7, y vuelve a ≈ 129,7 por segundo, no a la de su final (≈ 40).
+    frena = replace(
+        RECTA,
+        path=(*RECTA.path, DragTerm(kind="drag", tau=0.5)),
+        lifetime=1.0,
+        end=ReturnEnd(kind="return"),
+    )
+    weapon = con_una_bala(frena, Vector2(), Vector2(1, 0))
+    correr_con_jugador(weapon, Vector2(-500, 0), 60)
+    [hija] = weapon.bullets
+    [avance] = hija.spec.path
+    assert avance.coefficients[1] == pytest.approx(150 * (1 - math.exp(-2)), rel=1e-3)
+
+
+# --- Termina: reaparecer (T5) ---
+
+
+def test_reaparece_en_el_punto_opuesto() -> None:
+    # Al llegar a (700, 0), reaparece en (−700, 0) con el mismo `û`.
+    vuelta = con_final(WrapEnd(kind="wrap", count=1))
+    weapon = con_una_bala(vuelta, Vector2(), Vector2(1, 0))
+    correr(weapon, [], 140)
+    [hija] = weapon.bullets
+    assert tuple(hija.position) == pytest.approx((-700.0, 0.0))
+    assert hija.direction == Vector2(1, 0)
+
+
+def test_cruza_el_circulo_entero_con_el_centro_original() -> None:
+    # Borde: la hija cruza todo el diámetro (1400, 280 pasos), y con su único uso
+    # gastado, desaparece al otro lado.
+    vuelta = con_final(WrapEnd(kind="wrap", count=1))
+    weapon = con_una_bala(vuelta, Vector2(), Vector2(1, 0))
+    correr(weapon, [], 140 + 279)
+    [hija] = weapon.bullets
+    assert hija.position.x == pytest.approx(695.0)
+    correr(weapon, [], 1)
+    assert weapon.bullets == []
+
+
+def test_dos_vueltas_vuelven_al_mismo_punto_opuesto() -> None:
+    vuelta = con_final(WrapEnd(kind="wrap", count=2))
+    weapon = con_una_bala(vuelta, Vector2(), Vector2(1, 0))
+    correr(weapon, [], 140 + 280)
+    [nieta] = weapon.bullets
+    assert tuple(nieta.position) == pytest.approx((-700.0, 0.0))
+
+
+def test_wrap_gastado_desaparece() -> None:
+    # Negativo: sin vueltas, termina como `vanish`.
+    vuelta = con_final(WrapEnd(kind="wrap", count=0))
+    weapon = con_una_bala(vuelta, Vector2(), Vector2(1, 0))
+    correr(weapon, [], 140)
+    assert weapon.bullets == []
 
 
 def test_sin_usos_desaparece() -> None:

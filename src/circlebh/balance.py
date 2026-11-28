@@ -934,7 +934,37 @@ class VanishEnd:
     kind: Literal["vanish"]
 
 
-type EndSpec = VanishEnd
+@dataclass(frozen=True)
+class BurstEnd:
+    """Estalla: al terminar, suelta `count` puntos en `Cₘ` desde donde está (T2). Sus
+    hijas terminan con `vanish`."""
+
+    kind: Literal["burst"]
+
+    count: int
+    """`m`."""
+
+
+@dataclass(frozen=True)
+class ReturnEnd:
+    """Vuelve: al terminar, renace derecho hacia donde vas a estar, a la rapidez media
+    de su viaje, y desaparece al tocarte (T3)."""
+
+    kind: Literal["return"]
+
+
+@dataclass(frozen=True)
+class WrapEnd:
+    """Reaparece: al terminar, renace en el punto opuesto del círculo de su alcance,
+    `2·centro − p`, con el mismo `û`, y lo cruza entero otra vez (T5)."""
+
+    kind: Literal["wrap"]
+
+    count: int
+    """`w`, cuántas veces reaparece."""
+
+
+type EndSpec = VanishEnd | BurstEnd | ReturnEnd | WrapEnd
 """Qué pasa cuando la bala llega a su alcance o a su duración."""
 
 
@@ -2507,6 +2537,68 @@ BALANCE = Balance(
             weapons=(),
             change=KnobChange(
                 kind="knob", field="hit.split.depth", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "end_burst": CardSpec(
+            title="Estallar al final",
+            symbol="2π/m al final",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=BurstEnd(kind="burst", count=3),
+                field="count",
+                values=(3.0, 5.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "end_return": CardSpec(
+            title="Volver a ti",
+            symbol="→ @",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=ReturnEnd(kind="return"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "end_wrap": CardSpec(
+            title="Reaparecer por el otro lado",
+            symbol="p → 2c − p",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=WrapEnd(kind="wrap", count=1),
+                field="count",
+                values=(1.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "burst_more": CardSpec(
+            title="Un punto más al estallar",
+            symbol="m + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="end.burst.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "wrap_more": CardSpec(
+            title="Una vuelta más",
+            symbol="w + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="end.wrap.count", op="add", values=(1.0,)
             ),
             shape=False,
         ),

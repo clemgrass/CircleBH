@@ -348,6 +348,34 @@ SCENARIOS: dict[str, Scenario] = {
             ),
         ),
         Scenario(
+            "fundido",
+            "El jugador quieto, sin morir, frente a una estrella anclada a 1000, más"
+            " lejos que el alcance (700): las balas del punto se apagan en su último"
+            " tramo, de 560 a 700, en vez de borrarse de golpe (#123).",
+            pilot=False,
+            lethal=False,
+            guest="star",
+            guest_at=(1000.0, 0.0),
+        ),
+        Scenario(
+            "termina",
+            "El jugador quieto, sin morir, frente a una estrella anclada a 1000, más"
+            " lejos que el alcance (700). `f₁` se apaga al final (#123), `f₂` estalla,"
+            " `f₃` vuelve y `f₄` reaparece por el otro lado.",
+            pilot=False,
+            lethal=False,
+            guest="star",
+            guest_at=(1000.0, 0.0),
+            cards=(
+                ("new_weapon", "f2", 0.0),
+                ("end_burst", "f2", 5.0),
+                ("new_weapon", "f3", 0.0),
+                ("end_return", "f3", 0.0),
+                ("new_weapon", "f4", 0.0),
+                ("end_wrap", "f4", 1.0),
+            ),
+        ),
+        Scenario(
             "reverso",
             "Como `mano`, con `f₁` ya en espiral que ondula y nace en `C₃`: la demo da"
             " vuelta la primera tarjeta para ver su fórmula.",

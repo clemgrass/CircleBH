@@ -272,6 +272,7 @@ Sigue el JSON del ADR 0034, con tres ajustes *(propuesta)*:
 - En `render/`, una bala con `end: vanish` baja su brillo cuando `remaining` cae bajo una fracción, de la configuración (`settings.json`, ADR 0018): es cómo se ve, no una entidad.
 - La perilla de `reach` es la de la tabla de tarjetas, con su valor aprobado por el autor.
 - Queda escrito en el PR y en esta spec: el mundo no conoce la pantalla, y el fundido vive solo en el dibujo.
+- **Cómo quedó** *(2026-11-28)*: `world/bullets.py` da `Bullet.remaining`, y `render/world_view.py` mezcla el trazo con el fondo en `remaining / fade` cuando `remaining < fade` y el `end` es `vanish`. `fade` vive en `settings.json` (`bullets.fade`, 0,2) y se valida entre 0 y 1. La bala que se apaga pega igual (decisión 3). El escenario `fundido` lo muestra: a 638 de distancia, la bala va con el 44 % de su brillo.
 
 ### Dónde va cada cosa
 

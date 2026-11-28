@@ -18,5 +18,8 @@
   },
   "accessibility": {
     "invert_colors": false
+  },
+  "bullets": {
+    "fade": 0.2
   }
 }

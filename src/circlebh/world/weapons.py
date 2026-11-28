@@ -33,10 +33,11 @@ from circlebh.world.birth import (
     spread_directions,
 )
 from circlebh.world.bullets import Bullet, make_bullet, trail_point
+from circlebh.world.collisions import segment_touches_circle
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import Event, Hit, Shot
-from circlebh.world.rebirth import Strike, on_hit, orbit_bite
+from circlebh.world.rebirth import Strike, on_end, on_hit, orbit_bite
 from circlebh.world.terms import has_advance
 
 NEVER = 10**9
@@ -80,6 +81,16 @@ def _cadence_field(spec: WeaponSpec) -> str:
     if isinstance(spec.birth.cadence, RhythmCadence):
         return "birth.cadence.hits"
     return "birth.cadence.seconds"
+
+
+def _home(bullet: Bullet, context: WeaponContext) -> bool:
+    """Si la bala que vuelve (T3) ya te tocó: su tramo entró a tu círculo."""
+    return segment_touches_circle(
+        bullet.previous,
+        bullet.position,
+        context.player_position,
+        context.player_radius,
+    )
 
 
 def _pierces(spec: WeaponSpec) -> bool:
@@ -139,7 +150,9 @@ class ProjectileWeapon(Weapon):
                 born += children
                 if keeps:
                     remaining.append(bullet)
-            elif not bullet.expired:
+            elif bullet.expired:
+                born += on_end(bullet, context)
+            elif not (bullet.returning and _home(bullet, context)):
                 remaining.append(bullet)
         self.bullets = remaining + born
         self._since_last += 1

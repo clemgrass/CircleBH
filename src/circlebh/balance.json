@@ -1978,6 +1978,93 @@
       },
       "shape": false
     },
+    "end_burst": {
+      "title": "Estallar al final",
+      "symbol": "2π/m al final",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "burst",
+          "count": 3
+        },
+        "field": "count",
+        "values": [
+          3.0,
+          5.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "end_return": {
+      "title": "Volver a ti",
+      "symbol": "→ @",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "return"
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "end_wrap": {
+      "title": "Reaparecer por el otro lado",
+      "symbol": "p → 2c − p",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "wrap",
+          "count": 1
+        },
+        "field": "count",
+        "values": [
+          1.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "burst_more": {
+      "title": "Un punto más al estallar",
+      "symbol": "m + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "end.burst.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "wrap_more": {
+      "title": "Una vuelta más",
+      "symbol": "w + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "end.wrap.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
     "player_speed": {
       "title": "Moverte más rápido",
       "symbol": "speed × 1,1",

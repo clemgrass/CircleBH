@@ -3,10 +3,11 @@
 import pygame
 from pygame.math import Vector2
 
-from circlebh.balance import CircleShape
+from circlebh.balance import CircleShape, VanishEnd
 from circlebh.render.glow import draw_glow
 from circlebh.render.palette import Palette
 from circlebh.viewport import Viewport
+from circlebh.world.bullets import Bullet
 from circlebh.world.clock import STEP
 from circlebh.world.figures import local_lines
 from circlebh.world.game import World
@@ -26,12 +27,23 @@ HITBOX_WIDTH = 1.0
 """Grosor del círculo de choque, en unidades del plano: escala con la cámara."""
 
 
+def _bullet_color(bullet: Bullet, fade: float, palette: Palette) -> pygame.Color:
+    """El trazo, o, en el último tramo de una bala que termina con `vanish`, una mezcla
+    hacia el fondo según lo que le queda (#123). El mundo solo dice `remaining`: cuándo
+    y cómo se apaga es del dibujo, y la bala pega igual mientras se apaga."""
+    remaining = bullet.remaining
+    if fade <= 0 or remaining >= fade or not isinstance(bullet.spec.end, VanishEnd):
+        return palette.foreground
+    return palette.background.lerp(palette.foreground, remaining / fade)
+
+
 def draw_world(
     screen: pygame.Surface,
     world: World,
     viewport: Viewport,
     palette: Palette,
     show_hitboxes: bool,
+    fade: float = 0.0,
 ) -> None:
     """Dibuja al jugador como un círculo relleno, a cada enemigo con las líneas que le
     quedan, sin relleno, las balas del jugador debajo, como puntos, y las balas enemigas
@@ -48,9 +60,9 @@ def draw_world(
         for bullet in weapon.bullets:
             pygame.draw.circle(
                 screen,
-                palette.foreground,
+                _bullet_color(bullet, fade, palette),
                 viewport.to_screen(bullet.position),
-                BULLET_DRAW_RADIUS * viewport.scale,
+                max(BULLET_DRAW_RADIUS, bullet.size) * viewport.scale,
             )
 
     player = world.player

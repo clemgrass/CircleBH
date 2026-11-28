@@ -12,7 +12,10 @@ from dataclasses import dataclass, replace
 from pygame.math import Vector2
 
 from circlebh.balance import (
+    AdvanceTerm,
+    BirthAnchor,
     BounceHit,
+    BurstEnd,
     ChainHit,
     EnemyAnchor,
     HarmonicTerm,
@@ -20,9 +23,11 @@ from circlebh.balance import (
     PierceHit,
     PushHit,
     RefractHit,
+    ReturnEnd,
     SplitHit,
     VanishEnd,
     WeaponSpec,
+    WrapEnd,
 )
 from circlebh.world.aim import aim_direction, targetable
 from circlebh.world.bullets import Bullet, make_bullet
@@ -190,6 +195,66 @@ def _neighbor(
     return min(
         candidates, key=lambda e: e.position.distance_squared_to(point), default=None
     )
+
+
+def on_end(bullet: Bullet, context: WeaponContext) -> list[Bullet]:
+    """Lo que suelta `bullet` al terminar, por su alcance o su duración (T2 a T5). Una
+    bala que muere al pegar no llega aquí. Las hijas de un estallido terminan con
+    `vanish`, para que no se repitan sin fin."""
+    match bullet.spec.end:
+        case BurstEnd(count=m):
+            spec = replace(bullet.spec, end=VanishEnd(kind="vanish"))
+            u = _heading(bullet)
+            return [
+                child(
+                    bullet,
+                    bullet.position,
+                    u.rotate_rad(math.tau * j / m),
+                    context,
+                    spec=spec,
+                )
+                for j in range(max(1, m))
+            ]
+        case ReturnEnd():
+            return [_returner(bullet, context)]
+        case WrapEnd(count=count) if _use(bullet, "wrap", count):
+            # T5: el punto opuesto del círculo del alcance original, con el mismo `û`.
+            opposite = bullet.wrap_center * 2 - bullet.position
+            wrapped = child(bullet, opposite, bullet.direction, context)
+            wrapped.wrap_center = Vector2(bullet.wrap_center)
+            wrapped.reach_scale = 2.0
+            return [wrapped]
+    return []
+
+
+def _returner(bullet: Bullet, context: WeaponContext) -> Bullet:
+    """La hija que vuelve derecho hacia el jugador, apuntada a donde va a estar, a la
+    rapidez media del viaje de su madre (`distancia / edad`). No vuelve otra vez."""
+    speed = bullet.distance / bullet.age if bullet.age > 0 else 0.0
+    spec = replace(
+        bullet.spec,
+        path=(AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, speed)),),
+        anchor=BirthAnchor(kind="birth"),
+        end=VanishEnd(kind="vanish"),
+        lifetime=0.0,
+    )
+    here = bullet.position
+    aim = (
+        aim_direction(spec, here, context.player_position, context.player_velocity)
+        if here.distance_squared_to(context.player_position) > 0
+        else _heading(bullet)
+    )
+    returner = child(bullet, here, aim, context, spec=spec)
+    returner.returning = True
+    return returner
+
+
+def _heading(bullet: Bullet) -> Vector2:
+    """Hacia dónde iba la bala en su último paso; quieta, su `û`."""
+    travel = bullet.position - bullet.previous
+    if travel.length_squared() > 0:
+        return travel.normalize()
+    return Vector2(bullet.direction)
 
 
 def reflect(u: Vector2, n: Vector2) -> Vector2:

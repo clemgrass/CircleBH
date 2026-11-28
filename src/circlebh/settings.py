@@ -106,6 +106,22 @@ class AccessibilitySettings:
 
 
 @dataclass(frozen=True)
+class BulletSettings:
+    """Cómo se ven las balas del jugador."""
+
+    fade: float
+    """En qué parte final de su vida se apaga una bala que termina sin pegar (#123),
+    de 0 a 1: con 0,2, se apaga cuando le queda el 20 %. Es solo del dibujo: el mundo
+    no conoce la pantalla, y la bala sigue pegando mientras se apaga."""
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.fade) and 0 <= self.fade <= 1):
+            raise DataFileError(
+                "bullets.fade", f"debe estar entre 0 y 1, llegó {self.fade}"
+            )
+
+
+@dataclass(frozen=True)
 class Settings:
     """Toda la configuración del juego."""
 
@@ -123,6 +139,9 @@ class Settings:
 
     accessibility: AccessibilitySettings
     """Cómo se ve, para quien lo necesita o lo prefiere."""
+
+    bullets: BulletSettings
+    """Cómo se ven las balas del jugador."""
 
 
 def load_settings(path: Path | None = None) -> Settings:

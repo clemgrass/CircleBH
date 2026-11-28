@@ -80,6 +80,14 @@ class Bullet:
         (P5), aunque tenga que cruzar al que acaba de golpear."""
         self.orbiting: Enemy | None = None
         """El enemigo en torno al que gira la hija de una órbita (P8). Su ancla."""
+        self.returning = False
+        """Si es la hija que vuelve al jugador (T3): desaparece al tocarlo."""
+        self.wrap_center = Vector2(origin)
+        """El centro del círculo del alcance de la bala original (T5): las que
+        reaparecen lo guardan para la vuelta siguiente."""
+        self.reach_scale = 1.0
+        """Por cuánto se multiplica `reach` para esta bala: la que reaparece cruza el
+        diámetro entero, `2·reach`, desde donde nace (T5)."""
         self._anchor_at_birth = Vector2(origin if anchor is None else anchor)
         self._drift = Vector2()
         """Cuánto se movió su ancla desde que nació. Sin ancla que se mueva, 0."""
@@ -139,7 +147,7 @@ class Bullet:
         """Cuánto le queda, de 1 al nacer a 0 al terminar: `1 − max(distancia/reach,
         edad/lifetime)`, sin el segundo término si no tiene duración. Es todo lo que el
         dibujo necesita para apagarla (#123)."""
-        used = self.distance / self.spec.reach
+        used = self.distance / (self.spec.reach * self.reach_scale)
         if self.spec.lifetime > 0:
             used = max(used, self.age / self.spec.lifetime)
         return min(1.0, max(0.0, 1.0 - used))

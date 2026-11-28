@@ -295,6 +295,7 @@ class GameScene:
             viewport,
             self.palette,
             self.settings.debug.show_hitboxes,
+            self.settings.bullets.fade,
         )
         lap = self.shown_levels - math.floor(self.shown_levels)
         draw_experience_border(screen, viewport, lap, self.palette)
