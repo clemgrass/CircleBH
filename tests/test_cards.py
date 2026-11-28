@@ -19,6 +19,7 @@ from circlebh.balance import (
     AddElement,
     AdvanceTerm,
     Balance,
+    BounceHit,
     CardSpec,
     CooldownCadence,
     EnemyAnchor,
@@ -28,11 +29,14 @@ from circlebh.balance import (
     MirrorCopy,
     NewWeaponChange,
     OperatorChange,
+    PierceHit,
     PlayerChange,
+    PushHit,
     RotatedSpread,
     SetChange,
     SetValue,
     SpinTerm,
+    SplitHit,
     WeaponSpec,
 )
 from circlebh.pilot import choose_at_random, pilot_intent
@@ -249,6 +253,22 @@ def test_perilla_de_un_kind_que_no_hay_no_se_ofrece() -> None:
     # Negativo: el punto no tiene reacciones al pegar.
     cartas = {"atravesar": perilla("hit.pierce.count", op="add", values=(1.0,))}
     assert available(equipo("a"), cartas, MANO, set()) == []
+
+
+REACCIONES = {
+    "dividir": agregar(SplitHit(kind="split", count=2, depth=1)),
+    "atravesar": agregar(PierceHit(kind="pierce", count=1)),
+    "empujar": agregar(PushHit(kind="push", strength=1.0)),
+    "rebotar": agregar(BounceHit(kind="bounce", count=1)),
+}
+
+
+@given(st.permutations(list(REACCIONES)))
+def test_cualquier_orden_de_hit_da_el_mismo_spec(orden: list[str]) -> None:
+    # Confirmación del ADR 0034: `hit` queda en el orden fijo, tomadas como sea.
+    ofertas = [Offer(nombre, "a", 0.0) for nombre in orden]
+    arma = tomar(equipo("a"), REACCIONES, *ofertas).weapons["a"]
+    assert [r.kind for r in arma.hit] == ["push", "pierce", "bounce", "split"]
 
 
 def test_reparto_elegido_no_ofrece_otro() -> None:

@@ -18,7 +18,6 @@ from circlebh.balance import (
     LastHitOrigin,
     MirrorCopy,
     ParallelCopy,
-    PierceHit,
     PursuitTerm,
     RotatedSpread,
     SpinTerm,
@@ -28,18 +27,13 @@ from circlebh.balance import (
 )
 from circlebh.pilot import pilot_intent
 from circlebh.world.aim import intercept, ranked_target
+from circlebh.world.bullets import Bullet, GuidedBullet
 from circlebh.world.clock import STEP
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import Event, Hit, Shot
 from circlebh.world.game import World
-from circlebh.world.weapons import (
-    Bullet,
-    GuidedBullet,
-    ProjectileWeapon,
-    Weapon,
-    check_weapons,
-)
+from circlebh.world.weapons import ProjectileWeapon, Weapon, check_weapons
 
 # 0,5 s = 30 pasos entre disparos; 600 / 60 = 10 unidades por paso; 700 / 10 = 70 pasos
 # de vida.
@@ -442,9 +436,6 @@ def test_balance_trae_una_sola_funcion_base() -> None:
         ({"tau": 0.0}, "tau"),
         ({"payload": replace(POINT.payload, lines=0)}, "payload.lines"),
         ({"lifetime": -1.0}, "lifetime"),
-        # Lo que el punto todavía no sabe hacer llega con su grupo del plan.
-        ({"hit": (PierceHit(kind="pierce", count=1),)}, "hit"),
-        ({"payload": replace(POINT.payload, lines=2)}, "payload.lines"),
     ],
 )
 def test_rechaza_lo_que_no_se_puede_armar(

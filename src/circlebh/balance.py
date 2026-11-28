@@ -840,7 +840,90 @@ class PierceHit:
     """A cuántos enemigos atraviesa."""
 
 
-type HitSpec = PierceHit
+@dataclass(frozen=True)
+class PushHit:
+    """Empuja: el golpe le da al enemigo un impulso `J = μ·v·û` en el punto del golpe
+    (P7). Actúa en cada golpe, antes que las demás reacciones."""
+
+    kind: Literal["push"]
+
+    strength: float
+    """`μ`."""
+
+
+@dataclass(frozen=True)
+class BounceHit:
+    """Rebota: renace reflejada en la línea que golpeó, `û' = û − 2(û·n̂)·n̂` (P4)."""
+
+    kind: Literal["bounce"]
+
+    count: int
+    """Cuántas veces rebota."""
+
+
+@dataclass(frozen=True)
+class RefractHit:
+    """Se refracta: cruza la línea y renace torcida por Snell, `sin θ₂ = sin θ₁ / η`.
+    Si no puede refractarse, se refleja (P6)."""
+
+    kind: Literal["refract"]
+
+    count: int
+    """Cuántas veces se refracta."""
+
+    eta: float
+    """`η`: con `η > 1` se tuerce hacia la normal, y con `η < 1` se abre."""
+
+
+@dataclass(frozen=True)
+class ChainHit:
+    """Salta: renace hacia el enemigo más cercano al golpe que no golpeó, si está a
+    menos de `radius` (P5). Sin vecino, se pasa a la reacción siguiente."""
+
+    kind: Literal["chain"]
+
+    count: int
+    """Cuántas veces salta."""
+
+    radius: float
+    """`ρ`, en unidades del plano."""
+
+
+@dataclass(frozen=True)
+class OrbitHit:
+    """Orbita: renace girando en torno al enemigo a `1,2·radio` de su centro, y le quita
+    una línea por vuelta hasta que muere o se cumplen `seconds` (P8)."""
+
+    kind: Literal["orbit"]
+
+    count: int
+    """Cuántas veces puede quedarse orbitando."""
+
+    omega: float
+    """`Ω`, la velocidad angular de la órbita, en radianes por segundo."""
+
+    seconds: float
+    """Cuánto dura la órbita."""
+
+
+@dataclass(frozen=True)
+class SplitHit:
+    """Se divide: si la bala no siguió, suelta `count` hijas en `Cₘ` alrededor de su
+    dirección, hasta `depth` divisiones en su linaje (P3)."""
+
+    kind: Literal["split"]
+
+    count: int
+    """`m`, cuántas hijas."""
+
+    depth: int
+    """`d`, cuántas veces se divide un linaje. Se cuenta con las divisiones, no con la
+    generación: una bala que rebotó todavía se divide."""
+
+
+type HitSpec = (
+    PushHit | PierceHit | BounceHit | RefractHit | ChainHit | OrbitHit | SplitHit
+)
 """Una reacción al pegar, en el orden fijo del ADR 0034."""
 
 
@@ -2227,6 +2310,204 @@ BALANCE = Balance(
             family="knob",
             weapons=(),
             change=KnobChange(kind="knob", field="reach", op="mul", values=(1.25,)),
+            shape=False,
+        ),
+        "push": CardSpec(
+            title="Empujar",
+            symbol="J = μ·v·û",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(PushHit(kind="push", strength=0.5),),
+                field="strength",
+                values=(0.5, 1.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "pierce": CardSpec(
+            title="Atravesar",
+            symbol="atraviesa n",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(PierceHit(kind="pierce", count=1),),
+                field="count",
+                values=(1.0, 2.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "bounce": CardSpec(
+            title="Rebotar",
+            symbol="û − 2(û·n̂)n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(BounceHit(kind="bounce", count=1),),
+                field="count",
+                values=(1.0, 2.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "refract": CardSpec(
+            title="Refractarse",
+            symbol="sin θ₂ = sin θ₁ / η",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(RefractHit(kind="refract", count=2, eta=1.3),),
+                field="eta",
+                values=(1.3, 0.8),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "chain": CardSpec(
+            title="Saltar al vecino",
+            symbol="→ vecino ≤ ρ",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(ChainHit(kind="chain", count=2, radius=150.0),),
+                field="count",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "orbit": CardSpec(
+            title="Orbitar",
+            symbol="c + ρ·R(Ωt)",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(OrbitHit(kind="orbit", count=1, omega=6.0, seconds=2.0),),
+                field="seconds",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "split": CardSpec(
+            title="Dividirse al pegar",
+            symbol="2π/m al pegar",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(SplitHit(kind="split", count=2, depth=1),),
+                field="count",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "lines_more": CardSpec(
+            title="Quitar una línea más",
+            symbol="líneas + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="payload.lines", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "push_harder": CardSpec(
+            title="Empujar más fuerte",
+            symbol="μ × 1,5",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.push.strength", op="mul", values=(1.5,)
+            ),
+            shape=False,
+        ),
+        "pierce_more": CardSpec(
+            title="Atravesar uno más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.pierce.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "bounce_more": CardSpec(
+            title="Un rebote más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.bounce.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "refract_more": CardSpec(
+            title="Una refracción más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.refract.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "chain_more": CardSpec(
+            title="Un salto más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.chain.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "chain_wider": CardSpec(
+            title="Saltar más lejos",
+            symbol="ρ × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.chain.radius", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "orbit_longer": CardSpec(
+            title="Orbitar más rato",
+            symbol="T × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.orbit.seconds", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "split_more": CardSpec(
+            title="Una hija más",
+            symbol="m + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.split.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "split_deeper": CardSpec(
+            title="Las hijas también se dividen",
+            symbol="d + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.split.depth", op="add", values=(1.0,)
+            ),
             shape=False,
         ),
         "player_speed": CardSpec(

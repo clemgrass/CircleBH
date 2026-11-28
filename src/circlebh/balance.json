@@ -1669,6 +1669,315 @@
       },
       "shape": false
     },
+    "push": {
+      "title": "Empujar",
+      "symbol": "J = μ·v·û",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "push",
+            "strength": 0.5
+          }
+        ],
+        "field": "strength",
+        "values": [
+          0.5,
+          1.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "pierce": {
+      "title": "Atravesar",
+      "symbol": "atraviesa n",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "pierce",
+            "count": 1
+          }
+        ],
+        "field": "count",
+        "values": [
+          1.0,
+          2.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "bounce": {
+      "title": "Rebotar",
+      "symbol": "û − 2(û·n̂)n̂",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "bounce",
+            "count": 1
+          }
+        ],
+        "field": "count",
+        "values": [
+          1.0,
+          2.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "refract": {
+      "title": "Refractarse",
+      "symbol": "sin θ₂ = sin θ₁ / η",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "refract",
+            "count": 2,
+            "eta": 1.3
+          }
+        ],
+        "field": "eta",
+        "values": [
+          1.3,
+          0.8
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "chain": {
+      "title": "Saltar al vecino",
+      "symbol": "→ vecino ≤ ρ",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "chain",
+            "count": 2,
+            "radius": 150.0
+          }
+        ],
+        "field": "count",
+        "values": [
+          2.0,
+          3.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "orbit": {
+      "title": "Orbitar",
+      "symbol": "c + ρ·R(Ωt)",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "orbit",
+            "count": 1,
+            "omega": 6.0,
+            "seconds": 2.0
+          }
+        ],
+        "field": "seconds",
+        "values": [
+          2.0,
+          3.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "split": {
+      "title": "Dividirse al pegar",
+      "symbol": "2π/m al pegar",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "split",
+            "count": 2,
+            "depth": 1
+          }
+        ],
+        "field": "count",
+        "values": [
+          2.0,
+          3.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "lines_more": {
+      "title": "Quitar una línea más",
+      "symbol": "líneas + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "payload.lines",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "push_harder": {
+      "title": "Empujar más fuerte",
+      "symbol": "μ × 1,5",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.push.strength",
+        "op": "mul",
+        "values": [
+          1.5
+        ]
+      },
+      "shape": false
+    },
+    "pierce_more": {
+      "title": "Atravesar uno más",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.pierce.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "bounce_more": {
+      "title": "Un rebote más",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.bounce.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "refract_more": {
+      "title": "Una refracción más",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.refract.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "chain_more": {
+      "title": "Un salto más",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.chain.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "chain_wider": {
+      "title": "Saltar más lejos",
+      "symbol": "ρ × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.chain.radius",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "orbit_longer": {
+      "title": "Orbitar más rato",
+      "symbol": "T × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.orbit.seconds",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "split_more": {
+      "title": "Una hija más",
+      "symbol": "m + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.split.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "split_deeper": {
+      "title": "Las hijas también se dividen",
+      "symbol": "d + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "hit.split.depth",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
     "player_speed": {
       "title": "Moverte más rápido",
       "symbol": "speed × 1,1",

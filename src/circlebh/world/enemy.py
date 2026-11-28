@@ -141,6 +141,25 @@ class Enemy:
         if self.edges:
             self._recenter()
 
+    def remove_edges(self, k: int, count: int) -> list[int]:
+        """Quita la línea `k` y `count − 1` más, alternando entre la siguiente y la
+        anterior en el anillo de las que le quedan (P2). Si le quedan menos, quita las
+        que haya. Devuelve las quitadas, en orden."""
+        ring = list(self.edges)
+        start = ring.index(k)
+        order = [k]
+        for step in range(1, len(ring)):
+            for neighbor in (
+                ring[(start + step) % len(ring)],
+                ring[(start - step) % len(ring)],
+            ):
+                if neighbor not in order:
+                    order.append(neighbor)
+        removed = order[: max(1, count)]
+        for edge in removed:
+            self.remove_edge(edge)
+        return removed
+
     def restore_edge(self, k: int, step: int) -> None:
         """Devuelve la línea `k`, que volvió en el paso `step` del mundo.
 
@@ -156,8 +175,9 @@ class Enemy:
 
     def _recenter(self) -> None:
         """Con giro, pasa `position` al centro de masa de las líneas que le quedan."""
-        # Un anclado no gira (ver `step`), así que tampoco se recentra.
-        if self.spec.spin == 0 or self.spec.anchored:
+        # Un anclado no gira (ver `step`), así que tampoco se recentra. Uno que no gira,
+        # porque nunca giró o porque nadie lo empujó de lado (P7), tampoco.
+        if self.omega == 0 or self.spec.anchored:
             return
         # `shift` es `c' − c` en el marco del enemigo, y `moved`, en el plano.
         shift = center_of_mass(self._local_lines())
@@ -247,6 +267,45 @@ class Enemy:
         return first_crossing(
             relative_start, relative_end, {k: self.figure[k] for k in candidates}
         )
+
+    @property
+    def inertia(self) -> float:
+        """El momento de inercia de sus líneas en torno a `position`: cada línea, de
+        masa `mass_per_line` y largo `L`, aporta `m·(L²/12 + d²)`, con `d` la distancia
+        de su punto medio. El círculo es un anillo: `M·R²`."""
+        m = self.spec.mass_per_line
+        if isinstance(self.spec.shape, CircleShape):
+            return self.mass * self.spec.radius**2
+        return sum(
+            m * ((b - a).length_squared() / 12 + ((a + b) / 2).length_squared())
+            for a, b in self._local_lines()
+        )
+
+    def apply_impulse(self, impulse: Vector2, point: Vector2) -> None:
+        """Un golpe que empuja (P7): `Δv = J/M` y `Δω = (r × J)/I`, con `r` desde
+        `position` hasta `point`. Un anclado no se mueve. El tope de rapidez de `step`
+        sigue valiendo."""
+        if self.spec.anchored or not self.edges:
+            return
+        self.velocity += impulse / self.mass
+        inertia = self.inertia
+        if inertia > 0:
+            self.omega += (point - self.position).cross(impulse) / inertia
+
+    def line_normal(self, k: int) -> Vector2:
+        """La normal de la línea `k` en el plano, de largo 1 y hacia afuera: desde el
+        centro de la figura hacia la línea. La usan el rebote y la refracción (P4 y
+        P6). En el círculo, la línea es su borde y no tiene una sola normal: da la que
+        sale del centro hacia `+x` del enemigo."""
+        if isinstance(self.spec.shape, CircleShape):
+            return rotate(Vector2(1, 0), self.angle)
+        a, b = self.figure[k]
+        a, b = a + self.offset, b + self.offset
+        normal = Vector2(-(b - a).y, (b - a).x).normalize()
+        center = self.offset
+        if normal.dot((a + b) / 2 - center) < 0:
+            normal = -normal
+        return rotate(normal, self.angle)
 
     def touched_by(
         self, start: Vector2, end: Vector2, radius: float

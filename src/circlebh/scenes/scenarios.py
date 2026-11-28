@@ -331,6 +331,23 @@ SCENARIOS: dict[str, Scenario] = {
             ),
         ),
         Scenario(
+            "pega",
+            "El jugador quieto, sin morir, frente a un grupo denso de hexágonos. `f₁` se"
+            " divide en 3, `f₂` rebota dos veces y `f₃` se queda orbitando.",
+            pilot=False,
+            lethal=False,
+            crowd=19,
+            crowd_center=(240.0, 0.0),
+            crowd_spacing=60.0,
+            cards=(
+                ("split", "f1", 3.0),
+                ("new_weapon", "f2", 0.0),
+                ("bounce", "f2", 2.0),
+                ("new_weapon", "f3", 0.0),
+                ("orbit", "f3", 3.0),
+            ),
+        ),
+        Scenario(
             "reverso",
             "Como `mano`, con `f₁` ya en espiral que ondula y nace en `C₃`: la demo da"
             " vuelta la primera tarjeta para ver su fórmula.",

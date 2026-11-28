@@ -23,8 +23,10 @@ from pygame.math import Vector2
 
 from circlebh.balance import (
     AdvanceTerm,
+    BounceHit,
     CardSpec,
     CentroidAim,
+    ChainHit,
     ChargeTerm,
     DragTerm,
     FanSpread,
@@ -34,15 +36,20 @@ from circlebh.balance import (
     MirrorCopy,
     MotionCadence,
     NewWeaponChange,
+    OrbitHit,
     ParallelCopy,
+    PierceHit,
     PlayerChange,
     PlayerSpec,
     PursuitTerm,
+    PushHit,
     RankedAim,
+    RefractHit,
     RhythmCadence,
     RotatedSpread,
     SectorsSpread,
     SpinTerm,
+    SplitHit,
     StepAim,
     WeaponSpec,
 )
@@ -306,7 +313,11 @@ def _draw_back(
         case _:
             assert view.weapon is not None
             formula = weapon_formula(view.weapon, view.label)
-            lines = [birth_formula(view.weapon), path_notes(view.weapon)]
+            lines = [
+                birth_formula(view.weapon),
+                path_notes(view.weapon),
+                hit_notes(view.weapon),
+            ]
     _centered(surface, formula, 20, 0.2, viewport, fg)
     height = 0.27
     for line in lines:
@@ -472,6 +483,31 @@ def weapon_formula(spec: WeaponSpec, name: str) -> str:
     if any(isinstance(term, SpinTerm) for term in spec.path):
         body = f"R(Ωt)·[{body}]"
     return f"{name}(t) = {start} + {body}"
+
+
+def hit_notes(spec: WeaponSpec) -> str:
+    """Qué hace el arma al pegar, en una línea y en el orden fijo del ADR 0034:
+    `Pega: empuja · atraviesa 1 · divide en 3`. Vacío si muere al pegar y quita una."""
+    parts: list[str] = []
+    for reaction in spec.hit:
+        match reaction:
+            case PushHit():
+                parts.append("empuja")
+            case PierceHit(count=n):
+                parts.append(f"atraviesa {n}")
+            case BounceHit(count=n):
+                parts.append(f"rebota {n}")
+            case RefractHit(count=n, eta=eta):
+                parts.append(f"refracta {n}, η = {number(eta)}")
+            case ChainHit(count=n):
+                parts.append(f"salta {n}")
+            case OrbitHit(seconds=seconds):
+                parts.append(f"orbita {number(seconds)} s")
+            case SplitHit(count=m, depth=d):
+                parts.append(f"divide en {m}" + (f", {d} veces" if d > 1 else ""))
+    if spec.payload.lines > 1:
+        parts.append(f"quita {spec.payload.lines} líneas")
+    return "Pega: " + " · ".join(parts) if parts else ""
 
 
 def path_notes(spec: WeaponSpec) -> str:
