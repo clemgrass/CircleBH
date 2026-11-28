@@ -1,51 +1,98 @@
-"""Los términos de un arma: avance, armónicos y giro (ADR 0029).
+"""El camino del punto en modo fórmula, y sus operadores (ADR 0029 y 0034).
 
-La posición de lo que dispara un arma es una función pura de su `spec` y del tiempo `t`
-desde el disparo, escrita como su fórmula. Va en el marco local del disparo, con
-`û = (1, 0)`: quien la usa la lleva al plano. Así la usan igual el arma, los tests y,
-más adelante, el dibujo de la tarjeta.
+En modo fórmula, la posición de lo que dispara un arma es una función pura de su `spec`
+y del tiempo `t` desde el disparo, escrita como su fórmula:
+
+    p(t) = origen(t) + R(Ω·t)·Σ términos(s(t))
+
+Aquí va el desplazamiento, `R(Ω·t)·Σ términos(s(t))`, en el marco local del disparo, con
+`û = (1, 0)` y `n̂ = (0, 1)`: quien lo usa lo lleva al plano. Así lo usan igual el arma,
+los tests y la miniatura de la tarjeta.
 """
 
-import math
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import WeaponSpec
+from circlebh.balance import AdvanceTerm, PathTerm, WeaponSpec
 
 
-def advance_at(spec: WeaponSpec, t: float) -> float:
-    """El avance `a(t)`: `v·τ` con grado 0, `v·t` con grado 1 y `v·t²/(2τ)` con grado 2.
-
-    Cada grado es la integral del anterior, dividida por `τ` para seguir siendo un
-    largo: por eso `d/dt` y `∫dt` se deshacen uno al otro.
-    """
-    v, tau = spec.advance.coefficient, spec.tau
-    match spec.advance.degree:
-        case 0:
-            return v * tau
-        case 1:
-            return v * t
-        case 2:
-            return v * t * t / (2 * tau)
-        case degree:
-            raise ValueError(f"advance.degree: tiene que ser 0, 1 o 2, llegó {degree}")
+def advance_at(coefficients: Sequence[float], t: float) -> float:
+    """`a(t) = Σ cᵢ·tⁱ`. Sin coeficientes, 0."""
+    total = 0.0
+    for c in reversed(coefficients):
+        # Horner: `c₀ + t·(c₁ + t·(c₂ + …))`.
+        total = total * t + c
+    return total
 
 
-def harmonics_at(spec: WeaponSpec, t: float) -> float:
-    """La suma de los armónicos, `Σ A·sin(k·t + φ)`. Sin armónicos, 0."""
-    return sum(h.amplitude * math.sin(h.k * t + h.phase) for h in spec.harmonics)
+def path_time(spec: WeaponSpec, t: float) -> float:
+    """`s(t)`, el tiempo del camino: sin roce, `t`."""
+    del spec
+    return t
 
 
-def projectile_offset(spec: WeaponSpec, t: float) -> Vector2:
-    """Dónde está el proyectil `t` segundos después del disparo, en el marco local.
+def turning(spec: WeaponSpec) -> float:
+    """`Ω`, la suma de los giros, en radianes por segundo. Sin giro, 0."""
+    del spec
+    return 0.0
 
-    - Cartesiano: `(a(t), Σ A·sin(k·t + φ))`. Avanza por `û` y se desvía por la normal.
-    - Polar: `(a(t) + Σ A·sin(k·t + φ))·(cos Ωt, sin Ωt)`. El radio gira con `Ω`.
-    """
-    along = advance_at(spec, t)
-    wave = harmonics_at(spec, t)
-    if spec.frame == "cartesian":
-        return Vector2(along, wave)
-    r = along + wave
-    angle = spec.spin * t
-    return Vector2(r * math.cos(angle), r * math.sin(angle))
+
+def _term_at(term: PathTerm, s: float) -> Vector2:
+    """Lo que suma un término en el tiempo del camino `s`, por su eje."""
+    value = advance_at(term.coefficients, s)
+    return Vector2(value, 0) if term.axis == "along" else Vector2(0, value)
+
+
+def offset_at(spec: WeaponSpec, t: float) -> Vector2:
+    """Dónde está el punto `t` segundos después del disparo, en el marco local:
+    `R(Ω·t)·Σ términos(s(t))`."""
+    s = path_time(spec, t)
+    total = Vector2()
+    for term in spec.path:
+        total += _term_at(term, s)
+    return total.rotate_rad(turning(spec) * t)
+
+
+def has_advance(spec: WeaponSpec) -> bool:
+    """Si algún avance tiene un coeficiente distinto de 0."""
+    return any(any(term.coefficients) for term in spec.path)
+
+
+def derive(spec: WeaponSpec) -> WeaponSpec:
+    """`d/dt` sobre cada avance, por `τ` para que siga siendo un largo:
+    `c'ᵢ₋₁ = τ·i·cᵢ`. `c₀` se pierde (ADR 0029, M3)."""
+    tau = spec.tau
+    return _on_advances(spec, lambda c: tuple(tau * i * c[i] for i in range(1, len(c))))
+
+
+def integrate(spec: WeaponSpec) -> WeaponSpec:
+    """`∫dt` sobre cada avance, dividido por `τ`: `c'ᵢ₊₁ = cᵢ/(τ·(i + 1))`, con
+    `c'₀ = 0`. `d/dt` lo deshace."""
+    tau = spec.tau
+    return _on_advances(
+        spec, lambda c: (0.0, *(c[i] / (tau * (i + 1)) for i in range(len(c))))
+    )
+
+
+def _on_advances(
+    spec: WeaponSpec, change: Callable[[tuple[float, ...]], tuple[float, ...]]
+) -> WeaponSpec:
+    """Una copia de `spec` con `change` aplicado a los coeficientes de cada avance, sin
+    ceros finales: `[0, 0]` queda `[]`, "sin avance"."""
+    path = tuple(
+        replace(term, coefficients=_trim(change(term.coefficients)))
+        if isinstance(term, AdvanceTerm)
+        else term
+        for term in spec.path
+    )
+    return replace(spec, path=path)
+
+
+def _trim(coefficients: tuple[float, ...]) -> tuple[float, ...]:
+    """Sin los ceros del final: `[0, 300, 0]` es `[0, 300]`."""
+    end = len(coefficients)
+    while end and coefficients[end - 1] == 0:
+        end -= 1
+    return coefficients[:end]

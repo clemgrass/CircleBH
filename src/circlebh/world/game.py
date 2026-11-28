@@ -49,7 +49,7 @@ from circlebh.world.spawning import (
 )
 from circlebh.world.split import check_splits, fragments
 from circlebh.world.swarm import step_swarm
-from circlebh.world.weapons import ProjectileWeapon, check_weapons
+from circlebh.world.weapons import ProjectileWeapon, WeaponContext, check_weapons
 
 
 class World:
@@ -100,6 +100,9 @@ class World:
         )
         """Las armas del jugador, de `"f1"` a `"f4"`, en el orden en que llegaron. Parte
         con `f₁`, la función base (ADR 0033)."""
+        self.taken: dict[str, tuple[Offer, ...]] = {name: () for name in self.arsenal}
+        """Las tarjetas que tomó cada arma: con ellas se rearma desde la base (spec del
+        catálogo de mejoras, decisión 6)."""
         self.enemy_bullets: list[EnemyBullet] = []
         """Las balas de los enemigos. Atraviesan a los demás enemigos y matan al jugador."""
         self.game_over = False
@@ -167,10 +170,12 @@ class World:
     def loadout(self) -> Loadout:
         """Lo que tiene el jugador, lo que una tarjeta puede cambiar."""
         return Loadout(
-            {name: weapon.spec for name, weapon in self.arsenal.items()},
-            self.player.spec,
-            self.rerolls,
-            self.banishes,
+            weapons={name: weapon.spec for name, weapon in self.arsenal.items()},
+            taken=dict(self.taken),
+            base=self.balance.weapon,
+            player=self.player.spec,
+            rerolls=self.rerolls,
+            banishes=self.banishes,
         )
 
     @property
@@ -243,8 +248,18 @@ class World:
             self.player.spec.charge,
             self.balance.charges,
         )
+        context = WeaponContext(
+            player_position=self.player.position,
+            player_velocity=self.player.velocity,
+            player_radius=self.player.radius,
+            player_speed=self.player.spec.speed,
+            enemies=self.enemies,
+            steps=self._steps,
+            bar_seconds=4 * 60 / self.balance.director.bpm,
+            charges=self.balance.charges,
+        )
         for weapon in self.weapons:
-            self.events += weapon.update(self.player.position, self.enemies)
+            self.events += weapon.update(context)
         for event in self.events:
             if isinstance(event, Donate):
                 self._release(event)
@@ -301,7 +316,7 @@ class World:
         if not 0 <= index < len(self.hand):
             raise IndexError(f"no hay tarjeta {index} en una mano de {len(self.hand)}")
         offer = self.hand[index]
-        state = apply(offer, self.loadout, self.balance.cards, self.balance.weapon)
+        state = apply(offer, self.loadout, self.balance.cards)
         self._equip(state)
         self._chosen.append(CardChosen(offer))
         self._close_hand()
@@ -366,6 +381,7 @@ class World:
                 self.arsenal[name].spec = spec
             else:
                 self.arsenal[name] = ProjectileWeapon(spec, len(self.arsenal))
+        self.taken = dict(state.taken)
         self.player.spec = state.player
         self.rerolls = state.rerolls
         self.banishes = state.banishes

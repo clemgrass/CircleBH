@@ -10,7 +10,15 @@ from types import ModuleType
 import pytest
 
 import circlebh.balance
-from circlebh.balance import BALANCE, Balance, CoulombSpec, PlayerSpec, SeekSpec
+from circlebh.balance import (
+    BALANCE,
+    AdvanceTerm,
+    Balance,
+    CooldownCadence,
+    CoulombSpec,
+    PlayerSpec,
+    SeekSpec,
+)
 from circlebh.balance_tools import (
     check,
     differences,
@@ -105,20 +113,43 @@ def test_chequeo_nombra_el_campo_de_un_json_invalido(tmp_path: Path) -> None:
     ]
 
 
-def test_rechaza_kind_desconocido(tmp_path: Path) -> None:
-    # Negativo: todo ataque es un punto (ADR 0033). Un trazo se rechaza al cargar, por
-    # su campo.
+def json_con_arma(tmp_path: Path, cambio: dict[str, object]) -> Path:
+    """Un `balance.json` como el real, con `cambio` sobre los campos de `weapon`."""
     data = dump(BALANCE)
     assert isinstance(data, dict)
     weapon = data["weapon"]
     assert isinstance(weapon, dict)
-    weapon["kind"] = "trace"
-    roto = tmp_path / "balance.json"
-    roto.write_text(json.dumps(data), encoding="utf-8")
+    weapon.update(cambio)
+    path = tmp_path / "balance.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_aim_desconocido_nombra_su_campo(tmp_path: Path) -> None:
+    # Negativo (Confirmación del ADR 0034): un `aim` que no se construye no carga, y el
+    # error nombra su ruta. Apuntar con tu movimiento (N7) quedó fuera del catálogo.
+    weapon = dump(BALANCE.weapon)
+    assert isinstance(weapon, dict)
+    birth = weapon["birth"]
+    assert isinstance(birth, dict)
+    roto = json_con_arma(tmp_path, {"birth": birth | {"aim": {"kind": "motion"}}})
     [linea] = check(roto)
-    assert linea == (
-        'balance.json: weapon.kind: se esperaba uno de: projectile, llegó "trace"'
+    assert linea.startswith("balance.json: weapon.birth.aim.kind: se esperaba uno de")
+    assert linea.endswith('llegó "motion"')
+
+
+def test_el_punto_tiene_la_forma_por_momentos() -> None:
+    # La función base del ADR 0034: un avance por `û` de grado 1, cada 0,6 s.
+    assert BALANCE.weapon.path == (
+        AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 300.0)),
     )
+    assert BALANCE.weapon.birth.cadence == CooldownCadence(kind="cooldown", seconds=0.6)
+
+
+def test_frame_ya_no_existe(tmp_path: Path) -> None:
+    # Negativo: el marco polar desaparece como campo (ADR 0034).
+    roto = json_con_arma(tmp_path, {"frame": "polar"})
+    assert check(roto) == ["balance.json: weapon.frame: sobra el campo"]
 
 
 def test_chequeo_con_un_json_que_no_es_json(tmp_path: Path) -> None:
@@ -478,18 +509,23 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
         },
         "weapon": {
             "title": "Punto",
-            "kind": "projectile",
-            "frame": "cartesian",
-            "aim": "nearest",
-            "advance": {"coefficient": 300.0, "degree": 1},
-            "harmonics": [],
-            "spin": 0.0,
-            "copies": 1,
-            "mirror": False,
-            "parallel": 0.0,
-            "payload": {"size": 0.0, "lines": 1, "pierce": 0},
-            "cooldown": 0.6,
+            "birth": {
+                "aim": {"kind": "ranked", "order": "nearest"},
+                "cadence": {"kind": "cooldown", "seconds": 0.6},
+                "origin": {"kind": "player"},
+                "spread": {"kind": "single"},
+                "copies": [],
+            },
+            "path": [
+                {"kind": "advance", "axis": "along", "coefficients": [0.0, 300.0]}
+            ],
+            "anchor": {"kind": "birth"},
+            "hit": [],
+            "end": {"kind": "vanish"},
+            "trail": {"gap": 0.0, "lifetime": 2.0},
+            "payload": {"size": 0.0, "growth": 0.0, "lines": 1},
             "reach": 700.0,
+            "lifetime": 0.0,
             "tau": 0.5,
         },
         "enemy_bullet": {"speed": 330.0, "radius": 4.0},
@@ -515,7 +551,7 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
                 "weapons": [],
                 "change": {
                     "kind": "knob",
-                    "field": "advance.coefficient",
+                    "field": "path.advance.coefficients",
                     "op": "mul",
                     "values": [1.25],
                 },
@@ -528,7 +564,7 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
                 "weapons": [],
                 "change": {
                     "kind": "knob",
-                    "field": "cooldown",
+                    "field": "birth.cadence.seconds",
                     "op": "mul",
                     "values": [0.8],
                 },

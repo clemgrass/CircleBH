@@ -1,26 +1,69 @@
 """La mano: las tarjetas que se ofrecen al subir de nivel (spec de la 0.3.0, "La mano",
-y ADR 0029).
+y ADR 0029 y 0034).
 
 Todo aquí es puro: recibe lo que tiene el jugador (`Loadout`) y devuelve lo que
 tendría. Así el mundo, la vista previa de la tarjeta y los tests usan lo mismo.
+
+Cada arma se rearma desde la base con las tarjetas que tomó, en un orden fijo, así que
+las mismas tarjetas dan la misma arma en cualquier orden (spec del catálogo de mejoras,
+decisión 6).
 """
 
 import dataclasses
 import random
+import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from circlebh.balance import (
+    AddChange,
+    AimSpec,
+    AnchorSpec,
     Balance,
+    CadenceSpec,
     CardSpec,
+    CopySpec,
+    EndSpec,
+    HitSpec,
     KnobChange,
     LevelUpSpec,
     NewWeaponChange,
+    OperatorChange,
+    OriginSpec,
+    PathTerm,
     PlayerChange,
     PlayerSpec,
+    SetChange,
+    SpreadSpec,
     WeaponSpec,
 )
+from circlebh.world.terms import derive, integrate
+
+type WeaponChange = KnobChange | AddChange | SetChange | OperatorChange
+"""Lo que cambia un arma que ya tienes."""
+
+PATH_ORDER = ("advance", "harmonic", "spin", "drag", "pursuit", "charge")
+"""El orden canónico de `path`, por `kind`."""
+
+COPY_ORDER = ("parallel", "mirror")
+"""El orden canónico de `birth.copies`: las paralelas antes que los reflejos."""
+
+HIT_ORDER = ("push", "pierce", "bounce", "refract", "chain", "orbit", "split")
+"""El orden fijo de `hit` (ADR 0034)."""
+
+SLOTS: dict[str, object] = {
+    "birth.aim": AimSpec,
+    "birth.cadence": CadenceSpec,
+    "birth.origin": OriginSpec,
+    "birth.spread": SpreadSpec,
+    "anchor": AnchorSpec,
+    "end": EndSpec,
+}
+"""Dónde va cada valor único, por el tipo de su `kind`."""
+
+LISTS: dict[str, object] = {"path": PathTerm, "birth.copies": CopySpec, "hit": HitSpec}
+"""A qué lista va cada elemento, por el tipo de su `kind`."""
 
 
 @dataclass(frozen=True)
@@ -35,7 +78,7 @@ class Offer:
     las tarjetas del jugador."""
 
     value: float
-    """El valor sorteado de la lista de la tarjeta. 0 en una de arma nueva."""
+    """El valor sorteado de la lista de la tarjeta. 0 en una sin valores."""
 
 
 @dataclass(frozen=True)
@@ -43,7 +86,13 @@ class Loadout:
     """Lo que tiene el jugador, sin el mundo: lo que una tarjeta puede cambiar."""
 
     weapons: dict[str, WeaponSpec]
-    """Sus armas, de `"f1"` en adelante, en el orden en que llegaron (`weapon_name`)."""
+    """Sus armas ya armadas, de `"f1"` en adelante, en el orden en que llegaron."""
+
+    taken: dict[str, tuple[Offer, ...]]
+    """Las tarjetas que tomó cada arma, en el orden en que llegaron."""
+
+    base: WeaponSpec
+    """La función base: de ella se arma cada arma, y con ella parte una nueva."""
 
     player: PlayerSpec
     """Cómo es el jugador ahora."""
@@ -58,6 +107,121 @@ class Loadout:
 def weapon_name(rank: int) -> str:
     """El nombre del arma de rango `rank`: `"f1"` para el 0, `"f2"` para el 1."""
     return f"f{rank + 1}"
+
+
+# --- El rearmado ---
+
+
+def build(
+    base: WeaponSpec, taken: Sequence[Offer], cards: Mapping[str, CardSpec]
+) -> WeaponSpec:
+    """El arma que sale de `base` con las tarjetas `taken`, en un orden fijo que no
+    depende de cuándo se tomó cada una:
+
+    1. los `set`, que ponen valores únicos;
+    2. los `add`, que suman elementos a las listas;
+    3. los operadores, netos: `i` integrales y `d` derivadas integran `i − d` veces, o
+       derivan `d − i`;
+    4. las perillas, primero las que ponen, después las que suman y al final las que
+       multiplican.
+
+    La duración que piden las tarjetas, la mayor, se pone si la base no tiene. Las
+    listas quedan en orden canónico.
+    """
+    changes = [(cards[offer.card].change, offer.value) for offer in taken]
+    spec = base
+    for change, value in changes:
+        if isinstance(change, SetChange):
+            spec = _put(spec, change, value)
+    for change, value in changes:
+        if isinstance(change, AddChange):
+            spec = _add(spec, change, value)
+    operators = [c for c, _ in changes if isinstance(c, OperatorChange)]
+    net = sum(1 if c.operator == "integrate" else -1 for c in operators)
+    for _ in range(abs(net)):
+        spec = integrate(spec) if net > 0 else derive(spec)
+    knobs = [(c, v) for c, v in changes if isinstance(c, KnobChange)]
+    for op in ("set", "add", "mul"):
+        for change, value in knobs:
+            if change.op == op:
+                spec = _change_path(spec, change.field.split("."), op, value)
+    lifetimes = [
+        c.lifetime
+        for c, _ in changes
+        if isinstance(c, AddChange | SetChange | OperatorChange)
+    ]
+    if spec.lifetime == 0 and lifetimes and max(lifetimes) > 0:
+        spec = replace(spec, lifetime=max(lifetimes))
+    return canonical(spec)
+
+
+def canonical(spec: WeaponSpec) -> WeaponSpec:
+    """`spec` con sus listas en orden canónico: `path` por `PATH_ORDER`, las copias por
+    `COPY_ORDER` y `hit` por `HIT_ORDER`. Dentro de un mismo `kind`, por su `repr`,
+    para que dos órdenes de las mismas tarjetas den el mismo `spec`."""
+    path = tuple(sorted(spec.path, key=lambda e: (PATH_ORDER.index(e.kind), repr(e))))
+    copies = tuple(
+        sorted(spec.birth.copies, key=lambda e: (COPY_ORDER.index(e.kind), repr(e)))
+    )
+    hit = tuple(sorted(spec.hit, key=lambda e: (HIT_ORDER.index(e.kind), repr(e))))
+    return replace(spec, path=path, hit=hit, birth=replace(spec.birth, copies=copies))
+
+
+def _put(spec: WeaponSpec, change: SetChange, value: float) -> WeaponSpec:
+    """`spec` con el valor único de `change` en su campo."""
+    chosen = _with_field(change.value, change.field, value)
+    return _set_path(spec, _slot_of(chosen), chosen)
+
+
+def _add(spec: WeaponSpec, change: AddChange, value: float) -> WeaponSpec:
+    """`spec` con los elementos de `change` al final de sus listas."""
+    for element in change.elements:
+        added = _with_field(element, change.field, value)
+        where = _list_of(added)
+        spec = _set_path(spec, where, (*_get_path(spec, where), added))
+    return spec
+
+
+def _with_field[T](element: T, field: str, value: float) -> T:
+    """`element` con su número `field` puesto en `value`, si lo tiene. Un entero queda
+    entero, redondeado."""
+    if not field or not hasattr(element, field):
+        return element
+    return replace(element, **{field: _operate(getattr(element, field), "set", value)})  # type: ignore[type-var]
+
+
+def _slot_of(value: object) -> str:
+    """En qué campo va un valor único, por su tipo."""
+    return next(s for s, alias in SLOTS.items() if isinstance(value, _members(alias)))
+
+
+def _list_of(element: object) -> str:
+    """A qué lista va un elemento, por su tipo."""
+    return next(s for s, alias in LISTS.items() if isinstance(element, _members(alias)))
+
+
+def _members(alias: object) -> tuple[type, ...]:
+    """Las clases de un alias `type X = A | B`, o de `type X = A`."""
+    value = alias.__value__ if isinstance(alias, typing.TypeAliasType) else alias
+    if typing.get_origin(value) is types.UnionType:
+        return typing.get_args(value)
+    assert isinstance(value, type)
+    return (value,)
+
+
+def _get_path(obj: object, path: str) -> typing.Any:
+    for name in path.split("."):
+        obj = getattr(obj, name)
+    return obj
+
+
+def _set_path[T](obj: T, path: str, value: object) -> T:
+    name, _, rest = path.partition(".")
+    new = _set_path(getattr(obj, name), rest, value) if rest else value
+    return replace(obj, **{name: new})  # type: ignore[type-var]
+
+
+# --- Lo que se ofrece ---
 
 
 def available(
@@ -107,42 +271,50 @@ def deal(
     )
 
 
-def apply(
-    offer: Offer, state: Loadout, cards: Mapping[str, CardSpec], base: WeaponSpec
-) -> Loadout:
+def apply(offer: Offer, state: Loadout, cards: Mapping[str, CardSpec]) -> Loadout:
     """Lo que tendría el jugador después de elegir `offer`. Un arma nueva parte igual a
-    `base`, la función base del balance, aunque `f₁` ya esté mejorada (ADR 0033)."""
+    la base, aunque `f₁` ya esté mejorada (ADR 0033)."""
     change = cards[offer.card].change
-    if isinstance(change, NewWeaponChange):
-        return replace(state, weapons=state.weapons | {offer.weapon: base})
-    return _improve(offer, state, change)
-
-
-def _improve(
-    offer: Offer, state: Loadout, change: KnobChange | PlayerChange
-) -> Loadout:
-    """Lo que tendría el jugador después de un cambio a algo que ya tiene: una perilla
-    de un arma o el jugador."""
     match change:
-        case KnobChange(field=field, op=op):
-            spec = state.weapons[offer.weapon]
-            changed = _change_path(spec, field.split("."), op, offer.value)
-            return replace(state, weapons=state.weapons | {offer.weapon: changed})
-        case PlayerChange(field="rerolls", op=op):
-            uses = _operate(state.rerolls, op, offer.value)
-            return replace(state, rerolls=round(uses))
-        case PlayerChange(field="banishes", op=op):
-            uses = _operate(state.banishes, op, offer.value)
-            return replace(state, banishes=round(uses))
-        case PlayerChange(field=field, op=op):
-            player = _change_path(state.player, [field], op, offer.value)
+        case NewWeaponChange():
+            return replace(
+                state,
+                weapons=state.weapons | {offer.weapon: state.base},
+                taken=state.taken | {offer.weapon: ()},
+            )
+        case PlayerChange():
+            return _improve_player(offer, state, change)
+        case _:
+            taken = (*state.taken[offer.weapon], offer)
+            weapon = build(state.base, taken, cards)
+            return replace(
+                state,
+                weapons=state.weapons | {offer.weapon: weapon},
+                taken=state.taken | {offer.weapon: taken},
+            )
+
+
+def _improve_player(offer: Offer, state: Loadout, change: PlayerChange) -> Loadout:
+    """Lo que tendría el jugador después de una tarjeta suya."""
+    match change.field:
+        case "rerolls":
+            return replace(
+                state, rerolls=round(_operate(state.rerolls, change.op, offer.value))
+            )
+        case "banishes":
+            return replace(
+                state, banishes=round(_operate(state.banishes, change.op, offer.value))
+            )
+        case field:
+            player = _change_path(state.player, [field], change.op, offer.value)
             return replace(state, player=player)
 
 
 def check_cards(balance: Balance) -> None:
     """Rechaza al crear el mundo una tarjeta que no se puede aplicar, nombrando el
-    campo: una perilla de un campo que no es un número del arma, un arma que no puede
-    haber (de `"f1"` a la de `level_up.max_weapons`) o una tarjeta sin valores."""
+    campo: una perilla de una ruta que no lleva a un número del arma, un `field` que
+    ningún elemento tiene, un arma que no puede haber (de `"f1"` a la de
+    `level_up.max_weapons`) o una tarjeta sin valores."""
     names = {weapon_name(rank) for rank in range(balance.level_up.max_weapons)}
     for name, card in balance.cards.items():
         where = f"cards.{name}"
@@ -150,14 +322,30 @@ def check_cards(balance: Balance) -> None:
             if weapon not in names:
                 raise ValueError(f"{where}.weapons: no puede haber un arma {weapon}")
         change = card.change
-        if isinstance(change, NewWeaponChange):
-            continue
-        if isinstance(change, KnobChange) and not _is_number_path(
-            WeaponSpec, change.field.split(".")
-        ):
-            raise ValueError(
-                f"{where}.change.field: {change.field} no es un número del arma"
-            )
+        match change:
+            case NewWeaponChange() | OperatorChange():
+                continue
+            case KnobChange() if not _is_number_path(
+                WeaponSpec, change.field.split(".")
+            ):
+                raise ValueError(
+                    f"{where}.change.field: {change.field} no es un número del arma"
+                )
+            case AddChange() | SetChange():
+                elements = (
+                    change.elements
+                    if isinstance(change, AddChange)
+                    else (change.value,)
+                )
+                if not elements:
+                    raise ValueError(f"{where}.change.elements: tiene que traer uno")
+                if change.field and not any(
+                    _is_number_path(type(e), [change.field]) for e in elements
+                ):
+                    raise ValueError(
+                        f"{where}.change.field: {change.field} no es un número de"
+                        " lo que pone"
+                    )
         if not change.values:
             raise ValueError(f"{where}.change.values: tiene que traer al menos uno")
 
@@ -166,13 +354,13 @@ def _targets(card: CardSpec, state: Loadout, spec: LevelUpSpec) -> list[str]:
     """A qué puede ir `card`: las armas que tienes y le sirven, el jugador (`""`) o la
     `fₖ` que sigue, si te cabe."""
     match card.change:
-        case KnobChange():
-            return [w for w in state.weapons if not card.weapons or w in card.weapons]
         case PlayerChange():
             return [""]
         case NewWeaponChange():
             count = len(state.weapons)
             return [weapon_name(count)] if count < spec.max_weapons else []
+        case _:
+            return [w for w in state.weapons if not card.weapons or w in card.weapons]
 
 
 def _values_with_effect(
@@ -181,39 +369,130 @@ def _values_with_effect(
     """Los valores de la tarjeta que cambian algo en `state`. Una de arma nueva siempre
     tiene efecto, con el valor 0: llega aquí solo si el arma cabe."""
     change = cards[name].change
-    if isinstance(change, NewWeaponChange):
-        return [0.0]
+    match change:
+        case NewWeaponChange():
+            return [0.0]
+        case PlayerChange():
+            return [
+                value
+                for value in change.values
+                if _improve_player(Offer(name, target, value), state, change) != state
+            ]
+    taken = state.taken[target]
+    if not _allowed(change, taken, cards):
+        return []
+    values = change.values if not isinstance(change, OperatorChange) else (0.0,)
+    current = state.weapons[target]
     return [
         value
-        for value in change.values
-        if _improve(Offer(name, target, value), state, change) != state
+        for value in values
+        if build(state.base, (*taken, Offer(name, target, value)), cards) != current
     ]
 
 
-def _operate(current: float, op: str, value: float) -> float:
-    """`current + value` o `current · value`. Un entero queda entero, redondeado."""
-    result = current + value if op == "add" else current * value
-    return round(result) if isinstance(current, int) else result
+def _allowed(
+    change: WeaponChange, taken: Sequence[Offer], cards: Mapping[str, CardSpec]
+) -> bool:
+    """Si `change` se puede tomar después de `taken`: lo que se excluye se elige una vez
+    por arma (decisión 6 de la spec del catálogo). Un `set` no se ofrece si otro ya puso
+    ese campo, y una perilla `set`, si otra ya puso ese número."""
+    before = [cards[offer.card].change for offer in taken]
+    match change:
+        case SetChange():
+            slot = _slot_of(change.value)
+            return all(
+                not isinstance(c, SetChange) or _slot_of(c.value) != slot
+                for c in before
+            )
+        case KnobChange(op="set"):
+            return all(
+                not (
+                    isinstance(c, KnobChange)
+                    and c.op == "set"
+                    and c.field == change.field
+                )
+                for c in before
+            )
+    return True
+
+
+# --- Los números ---
+
+
+def _operate(current: object, op: str, value: float) -> typing.Any:
+    """`current + value`, `current · value` o `value`. Un entero queda entero,
+    redondeado, y sobre una lista de números opera cada uno."""
+    if isinstance(current, tuple):
+        return tuple(_operate(c, op, value) for c in current)
+    assert isinstance(current, int | float)
+    match op:
+        case "add":
+            result = current + value
+        case "mul":
+            result = current * value
+        case _:
+            result = value
+    return round(result) if isinstance(current, int) else float(result)
 
 
 def _change_path[T](obj: T, path: list[str], op: str, value: float) -> T:
-    """Una copia de la dataclass `obj` con el número de la ruta `path` cambiado."""
+    """Una copia de `obj` con el número de la ruta `path` cambiado.
+
+    En una lista de elementos, el segmento es un `kind`, y cambia todos los de ese
+    `kind`. En un valor con `kind`, el segmento puede nombrar su `kind`: si es otro, no
+    cambia nada. Así una ruta a un `kind` que el arma no tiene no tiene efecto."""
+    if not path:
+        return typing.cast(T, _operate(obj, op, value))
     name, *rest = path
-    current = getattr(obj, name)
-    new = (
-        _change_path(current, rest, op, value) if rest else _operate(current, op, value)
-    )
-    return replace(obj, **{name: new})  # type: ignore[type-var]
+    if isinstance(obj, tuple) and obj and dataclasses.is_dataclass(obj[0]):
+        return typing.cast(
+            T,
+            tuple(
+                _change_path(e, rest, op, value)
+                if getattr(e, "kind", None) == name
+                else e
+                for e in obj
+            ),
+        )
+    if not dataclasses.is_dataclass(obj) or isinstance(obj, tuple):
+        return obj
+    if name in {f.name for f in dataclasses.fields(obj)}:
+        new = _change_path(getattr(obj, name), rest, op, value)
+        return replace(obj, **{name: new})  # type: ignore[type-var]
+    if getattr(obj, "kind", None) == name:
+        return _change_path(obj, rest, op, value)
+    return obj
 
 
-def _is_number_path(cls: type, path: list[str]) -> bool:
-    """Si `path` lleva, dentro de la dataclass `cls`, a un campo `float` o `int`."""
+def _is_number_path(kind: object, path: list[str]) -> bool:
+    """Si `path` lleva, dentro del tipo `kind`, a un `float`, un `int` o una lista de
+    `float`. Recorre dataclasses, uniones por `kind` y listas de ellas."""
+    if isinstance(kind, typing.TypeAliasType):
+        kind = kind.__value__
+    if not path:
+        return kind in (float, int) or kind == tuple[float, ...]
     name, *rest = path
-    hints = typing.get_type_hints(cls)
-    if name not in {f.name for f in dataclasses.fields(cls)}:
-        return False
-    kind = hints[name]
-    if rest:
-        is_spec = isinstance(kind, type) and dataclasses.is_dataclass(kind)
-        return is_spec and _is_number_path(kind, rest)
-    return kind in (float, int)
+    if typing.get_origin(kind) is tuple:
+        element, ellipsis = typing.get_args(kind)
+        return ellipsis is Ellipsis and any(
+            _kind_name(m) == name and _is_number_path(m, rest)
+            for m in _members(element)
+        )
+    members = _members(kind) if typing.get_origin(kind) is types.UnionType else (kind,)
+    for member in members:
+        if not (isinstance(member, type) and dataclasses.is_dataclass(member)):
+            continue
+        fields = {f.name for f in dataclasses.fields(member)}
+        hints = typing.get_type_hints(member)
+        if name in fields and _is_number_path(hints[name], rest):
+            return True
+        if _kind_name(member) == name and _is_number_path(member, rest):
+            return True
+    return False
+
+
+def _kind_name(member: type) -> str | None:
+    """El valor de `kind: Literal["…"]` de una dataclass, o `None`."""
+    hint = typing.get_type_hints(member).get("kind")
+    args = typing.get_args(hint) if typing.get_origin(hint) is typing.Literal else ()
+    return args[0] if len(args) == 1 else None

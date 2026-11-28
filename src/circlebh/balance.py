@@ -531,34 +531,158 @@ class CriticalMassSpec:
     """Cuántos compases espera, después de que muere, antes de que pueda aparecer otro."""
 
 
-@dataclass(frozen=True)
-class AdvanceSpec:
-    """El avance de un arma, `a(t)`, a lo largo de `û` o del radio (ADR 0029).
-
-    Según el grado: `v·τ` con 0, `v·t` con 1 y `v·t²/(2τ)` con 2. `d/dt` baja un grado
-    y `∫dt` lo sube.
-    """
-
-    coefficient: float
-    """`v`, en unidades del plano por segundo. Con 0 no hay avance."""
-
-    degree: int
-    """0, 1 o 2."""
+# --- El arma, por momentos (ADR 0034) ---
+#
+# Donde los conceptos se excluyen hay un solo valor, y donde se suman, una lista. Cada
+# concepto es una dataclass con su `kind`, y cada momento es una unión de ellas, como los
+# patrones de los enemigos. Un concepto que todavía no se construye no está en su unión.
 
 
 @dataclass(frozen=True)
-class HarmonicSpec:
-    """Un armónico, `A·sin(k·t + φ)`: desvía de lado en el marco cartesiano, y suma al
-    radio en el polar (ADR 0029)."""
+class RankedAim:
+    """Apunta al `k`-ésimo enemigo según `order`, con `fₖ` (ADR 0033)."""
 
-    amplitude: float
-    """`A`, en unidades del plano."""
+    kind: Literal["ranked"]
 
-    k: float
-    """`k`, en radianes por segundo."""
+    order: Literal["nearest", "farthest", "most_lines", "threat"]
+    """La clave: la distancia, la distancia al revés, las líneas que le quedan o su
+    `threat`, de mayor a menor (N8)."""
 
-    phase: float
-    """`φ`, en radianes."""
+
+type AimSpec = RankedAim
+"""Hacia dónde apunta `û`."""
+
+
+@dataclass(frozen=True)
+class CooldownCadence:
+    """Dispara cada `seconds` segundos."""
+
+    kind: Literal["cooldown"]
+
+    seconds: float
+    """Segundos entre un disparo y el siguiente."""
+
+
+type CadenceSpec = CooldownCadence
+"""Cuándo dispara."""
+
+
+@dataclass(frozen=True)
+class PlayerOrigin:
+    """El disparo nace en el jugador."""
+
+    kind: Literal["player"]
+
+
+type OriginSpec = PlayerOrigin
+"""Desde dónde nace el disparo."""
+
+
+@dataclass(frozen=True)
+class SingleSpread:
+    """Un solo punto por disparo, hacia `û`."""
+
+    kind: Literal["single"]
+
+
+type SpreadSpec = SingleSpread
+"""Cómo reparte el disparo sus puntos en la vuelta."""
+
+
+@dataclass(frozen=True)
+class MirrorCopy:
+    """Una copia con la normal invertida: `y → −y` y `Ω → −Ω` (N5)."""
+
+    kind: Literal["mirror"]
+
+
+type CopySpec = MirrorCopy
+"""Una copia que se agrega a cada punto del disparo."""
+
+
+@dataclass(frozen=True)
+class BirthSpec:
+    """Nace: cuántos puntos, cuándo y hacia dónde."""
+
+    aim: AimSpec
+    """Hacia dónde apunta."""
+
+    cadence: CadenceSpec
+    """Cuándo dispara."""
+
+    origin: OriginSpec
+    """Desde dónde nace."""
+
+    spread: SpreadSpec
+    """Cómo reparte sus puntos."""
+
+    copies: tuple[CopySpec, ...]
+    """Las copias, en orden canónico."""
+
+
+@dataclass(frozen=True)
+class AdvanceTerm:
+    """Un avance polinomial, `a(t) = Σ cᵢ·tⁱ`, por su eje (V4, V5, V7 y V9)."""
+
+    kind: Literal["advance"]
+
+    axis: Literal["along", "normal"]
+    """Por `û` (`along`) o por `n̂` (`normal`)."""
+
+    coefficients: tuple[float, ...]
+    """`c₀, c₁, …`: `c₁` es la rapidez en unidades del plano por segundo. Vacío: sin
+    avance."""
+
+
+type PathTerm = AdvanceTerm
+"""Un término de la trayectoria. Los términos se suman."""
+
+
+@dataclass(frozen=True)
+class BirthAnchor:
+    """La trayectoria parte de donde nació la bala."""
+
+    kind: Literal["birth"]
+
+
+type AnchorSpec = BirthAnchor
+"""Desde dónde se mide la trayectoria mientras la bala viaja."""
+
+
+@dataclass(frozen=True)
+class PierceHit:
+    """Sigue igual después de pegar, hasta `count + 1` enemigos distintos (P1)."""
+
+    kind: Literal["pierce"]
+
+    count: int
+    """A cuántos enemigos atraviesa."""
+
+
+type HitSpec = PierceHit
+"""Una reacción al pegar, en el orden fijo del ADR 0034."""
+
+
+@dataclass(frozen=True)
+class VanishEnd:
+    """Desaparece al terminar."""
+
+    kind: Literal["vanish"]
+
+
+type EndSpec = VanishEnd
+"""Qué pasa cuando la bala llega a su alcance o a su duración."""
+
+
+@dataclass(frozen=True)
+class TrailSpec:
+    """El rastro: cada `gap` segundos, la bala deja un punto quieto (T6)."""
+
+    gap: float
+    """Segundos entre un punto y el siguiente. Con 0, no hay rastro."""
+
+    lifetime: float
+    """Cuánto dura cada punto del rastro, en segundos."""
 
 
 @dataclass(frozen=True)
@@ -566,65 +690,54 @@ class PayloadSpec:
     """Lo que viaja: el punto que dispara el arma (ADR 0029 y 0033)."""
 
     size: float
-    """El radio del proyectil, en unidades del plano. Con 0, es un punto."""
+    """El radio del punto al nacer, en unidades del plano. Con 0, es un punto."""
+
+    growth: float
+    """Cuánto crece su radio por segundo (V12)."""
 
     lines: int
-    """Cuántas líneas quita un golpe."""
-
-    pierce: int
-    """A cuántos enemigos atraviesa un proyectil antes de desaparecer."""
+    """Cuántas líneas quita un golpe (P2)."""
 
 
 @dataclass(frozen=True)
 class WeaponSpec:
-    """Un arma: una función del punto, con tres términos en un marco y sus operadores
-    (ADR 0029 y 0033).
+    """Un arma: una función del punto, escrita por momentos (ADR 0033 y 0034).
 
-    La posición de lo que dispara es una función pura de este `spec` y del tiempo
+    En modo fórmula, la posición es una función pura de este `spec` y del tiempo
     (`world/terms.py`). Mejorar el arma es reemplazar su `spec`.
     """
 
     title: str
     """Su nombre, como se muestra al jugador."""
 
-    kind: Literal["projectile"]
-    """Qué dispara. Todo ataque es un punto (ADR 0033)."""
+    birth: BirthSpec
+    """Nace."""
 
-    frame: Literal["cartesian", "polar"]
-    """El marco, con el origen donde se disparó: cartesiano, o polar, en que el radio
-    gira con `Ω`."""
+    path: tuple[PathTerm, ...]
+    """Viaja: los términos de la trayectoria, sumados, en orden canónico."""
 
-    aim: Literal["nearest", "motion"]
-    """Hacia dónde apunta `û`: al enemigo más cercano, con anticipación, o hacia donde
-    se mueve el jugador."""
+    anchor: AnchorSpec
+    """Desde dónde se mide la trayectoria."""
 
-    advance: AdvanceSpec
-    """El avance, `a(t)`."""
+    hit: tuple[HitSpec, ...]
+    """Pega: las reacciones, en el orden fijo del ADR 0034."""
 
-    harmonics: tuple[HarmonicSpec, ...]
-    """Los armónicos, sumados."""
+    end: EndSpec
+    """Termina."""
 
-    spin: float
-    """`Ω`, el giro en el marco polar, en radianes por segundo. 0 si no gira."""
-
-    copies: int
-    """`Cₙ`: cuántas copias rotadas `2π/n`. 1 es solo el arma."""
-
-    mirror: bool
-    """Si suma una copia reflejada respecto de `û`."""
-
-    parallel: float
-    """La paralela: dos copias a `±d` por la normal. 0 si no hay."""
+    trail: TrailSpec
+    """El rastro."""
 
     payload: PayloadSpec
     """Lo que viaja."""
 
-    cooldown: float
-    """Segundos entre un disparo y el siguiente."""
-
     reach: float
-    """El alcance: el punto desaparece cuando su avance llega aquí, en unidades del
+    """El alcance: la bala termina a esta distancia de donde nació, en unidades del
     plano."""
+
+    lifetime: float
+    """La duración, en segundos: la bala termina con lo primero que pase, el alcance o
+    la duración. Con 0, no tiene."""
 
     tau: float
     """`τ`, en segundos: la constante de `d/dt` y `∫dt`, que deja las unidades en largo."""
@@ -680,18 +793,82 @@ class ExperienceSpec:
 
 @dataclass(frozen=True)
 class KnobChange:
-    """Una perilla: cambia un número del arma (ADR 0029, M1)."""
+    """Una perilla: cambia un número del arma (ADR 0029, M1, y ADR 0034)."""
 
     kind: Literal["knob"]
 
     field: str
-    """La ruta del campo en `WeaponSpec`, como `"cooldown"` o `"advance.coefficient"`."""
+    """La ruta del número: el momento, el `kind` y el campo, como
+    `"path.advance.coefficients"` o `"birth.cadence.seconds"`, o un campo directo, como
+    `"reach"`. En una lista, cambia todos los elementos de ese `kind`; sobre una lista de
+    números, cada uno."""
 
-    op: Literal["add", "mul"]
-    """Si el valor se suma o multiplica. Un campo entero queda entero, redondeado."""
+    op: Literal["add", "mul", "set"]
+    """Si el valor se suma, multiplica o pone. Un campo entero queda entero, redondeado.
+    Una perilla `set` se elige una vez por campo."""
 
     values: tuple[float, ...]
     """Los valores posibles. La mano elige uno con la `Random` del mundo."""
+
+
+type AddElement = PathTerm | CopySpec | HitSpec
+"""Lo que una tarjeta `add` suma a una lista: a `path`, a `birth.copies` o a `hit`."""
+
+
+@dataclass(frozen=True)
+class AddChange:
+    """Suma elementos a las listas del arma (ADR 0034)."""
+
+    kind: Literal["add"]
+
+    elements: tuple[AddElement, ...]
+    """La plantilla: lo que suma, cada uno a su lista. El rizo (V8) suma tres."""
+
+    field: str
+    """El número de los elementos que reemplaza el valor por semilla. `""`: ninguno."""
+
+    values: tuple[float, ...]
+    """Los valores posibles. Sin `field`, `[0]`."""
+
+    lifetime: float
+    """La duración que deja si el arma no tiene una. 0: no la toca."""
+
+
+type SetValue = AimSpec | CadenceSpec | OriginSpec | SpreadSpec | AnchorSpec | EndSpec
+"""Un valor único del arma. Su `kind` dice en qué campo va."""
+
+
+@dataclass(frozen=True)
+class SetChange:
+    """Pone un valor único del arma (ADR 0034). Lo que se excluye se elige una vez por
+    arma."""
+
+    kind: Literal["set"]
+
+    value: SetValue
+    """La plantilla del valor."""
+
+    field: str
+    """El número del valor que reemplaza el valor por semilla. `""`: ninguno."""
+
+    values: tuple[float, ...]
+    """Los valores posibles. Sin `field`, `[0]`."""
+
+    lifetime: float
+    """La duración que deja si el arma no tiene una. 0: no la toca."""
+
+
+@dataclass(frozen=True)
+class OperatorChange:
+    """`d/dt` o `∫dt` sobre los avances del arma (ADR 0029, M3)."""
+
+    kind: Literal["operator"]
+
+    operator: Literal["derive", "integrate"]
+    """Cuál."""
+
+    lifetime: float
+    """La duración que deja si el arma no tiene una. 0: no la toca."""
 
 
 @dataclass(frozen=True)
@@ -717,7 +894,9 @@ class PlayerChange:
     """Los valores posibles. La mano elige uno con la `Random` del mundo."""
 
 
-type CardChange = KnobChange | NewWeaponChange | PlayerChange
+type CardChange = (
+    KnobChange | AddChange | SetChange | OperatorChange | NewWeaponChange | PlayerChange
+)
 """Lo que cambia una tarjeta, elegido por su `kind`."""
 
 
@@ -732,8 +911,9 @@ class CardSpec:
     symbol: str
     """El símbolo grande del frente, como `v × 1,25`."""
 
-    family: Literal["knob", "term", "operator", "weapon", "player"]
-    """El tipo que muestra el frente: perilla, suma, operador, arma nueva o jugador."""
+    family: Literal["knob", "term", "rule", "operator", "weapon", "player"]
+    """El tipo que muestra el frente: perilla, suma, regla (una `set`), operador, arma
+    nueva o jugador."""
 
     weapons: tuple[str, ...]
     """Las armas a las que sirve, de `"f1"` a `"f4"`. Vacío: a toda arma que tengas."""
@@ -1281,18 +1461,21 @@ BALANCE = Balance(
     ),
     weapon=WeaponSpec(
         title="Punto",
-        kind="projectile",
-        frame="cartesian",
-        aim="nearest",
-        advance=AdvanceSpec(coefficient=300.0, degree=1),
-        harmonics=(),
-        spin=0.0,
-        copies=1,
-        mirror=False,
-        parallel=0.0,
-        payload=PayloadSpec(size=0.0, lines=1, pierce=0),
-        cooldown=0.6,
+        birth=BirthSpec(
+            aim=RankedAim(kind="ranked", order="nearest"),
+            cadence=CooldownCadence(kind="cooldown", seconds=0.6),
+            origin=PlayerOrigin(kind="player"),
+            spread=SingleSpread(kind="single"),
+            copies=(),
+        ),
+        path=(AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 300.0)),),
+        anchor=BirthAnchor(kind="birth"),
+        hit=(),
+        end=VanishEnd(kind="vanish"),
+        trail=TrailSpec(gap=0.0, lifetime=2.0),
+        payload=PayloadSpec(size=0.0, growth=0.0, lines=1),
         reach=700.0,
+        lifetime=0.0,
         tau=0.5,
     ),
     enemy_bullet=EnemyBulletSpec(speed=330.0, radius=4.0),
@@ -1308,7 +1491,7 @@ BALANCE = Balance(
             family="knob",
             weapons=(),
             change=KnobChange(
-                kind="knob", field="advance.coefficient", op="mul", values=(1.25,)
+                kind="knob", field="path.advance.coefficients", op="mul", values=(1.25,)
             ),
             shape=False,
         ),
@@ -1317,7 +1500,9 @@ BALANCE = Balance(
             symbol="cooldown × 0,8",
             family="knob",
             weapons=(),
-            change=KnobChange(kind="knob", field="cooldown", op="mul", values=(0.8,)),
+            change=KnobChange(
+                kind="knob", field="birth.cadence.seconds", op="mul", values=(0.8,)
+            ),
             shape=False,
         ),
         "player_speed": CardSpec(

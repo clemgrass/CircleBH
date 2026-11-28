@@ -9,16 +9,24 @@ from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import BALANCE, AdvanceSpec, EnemySpec, StarPolygonShape
+from circlebh.balance import (
+    BALANCE,
+    AdvanceTerm,
+    CooldownCadence,
+    EnemySpec,
+    StarPolygonShape,
+)
 from circlebh.world.enemy import Enemy
 from circlebh.world.game import World
 from circlebh.world.polygon import vertex
-from circlebh.world.weapons import ProjectileWeapon
+from circlebh.world.weapons import ProjectileWeapon, WeaponContext
 
 SPEC = replace(
     BALANCE.weapon,
-    cooldown=0.5,
-    advance=AdvanceSpec(coefficient=600.0, degree=1),
+    birth=replace(
+        BALANCE.weapon.birth, cadence=CooldownCadence(kind="cooldown", seconds=0.5)
+    ),
+    path=(AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 600.0)),),
     reach=700.0,
 )
 # Sin patrones ni carga: aquí solo importa dónde está.
@@ -41,11 +49,25 @@ HEXAGON = EnemySpec(
 ORIGEN = Vector2(0, 0)
 
 
+def en_el_origen(enemigos: list[Enemy]) -> WeaponContext:
+    """Lo que el mundo le pasa a un arma con el jugador quieto en el origen."""
+    return WeaponContext(
+        player_position=Vector2(ORIGEN),
+        player_velocity=Vector2(),
+        player_radius=BALANCE.player.radius,
+        player_speed=BALANCE.player.speed,
+        enemies=enemigos,
+        steps=0,
+        bar_seconds=2.0,
+        charges=BALANCE.charges,
+    )
+
+
 def disparar(enemy: Enemy, pasos: int) -> ProjectileWeapon:
     """Un arma en el origen que dispara `pasos` veces al enemigo, que no se mueve."""
     weapon = ProjectileWeapon(SPEC, 0)
     for _ in range(pasos):
-        weapon.update(ORIGEN, [enemy])
+        weapon.update(en_el_origen([enemy]))
     return weapon
 
 
@@ -117,7 +139,7 @@ def test_enemigo_que_avanza_no_deja_pasar_la_bala() -> None:
     weapon = ProjectileWeapon(SPEC, 0)
     for _ in range(10):
         enemy.step(Vector2())
-        weapon.update(ORIGEN, [enemy])
+        weapon.update(en_el_origen([enemy]))
         if len(enemy.edges) < 6:
             break
     assert enemy.edges == [0, 2, 3, 4, 5]

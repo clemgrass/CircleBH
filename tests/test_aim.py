@@ -1,0 +1,74 @@
+"""Tests de `aim_direction`: apuntar con cualquier camino en modo fórmula (spec del
+catálogo de mejoras, "Apuntar")."""
+
+import math
+from dataclasses import replace
+
+from hypothesis import given
+from hypothesis import strategies as st
+from pygame.math import Vector2
+
+from circlebh.balance import BALANCE, AdvanceTerm, WeaponSpec
+from circlebh.world.aim import aim_direction, intercept
+from circlebh.world.terms import offset_at
+
+POINT = BALANCE.weapon
+COORDENADA = st.floats(min_value=-300, max_value=300, allow_nan=False)
+RAPIDEZ = st.floats(min_value=-150, max_value=150, allow_nan=False)
+
+
+def con_termino(spec: WeaponSpec, termino: AdvanceTerm) -> WeaponSpec:
+    return replace(spec, path=(*spec.path, termino))
+
+
+def angulo_entre(a: Vector2, b: Vector2) -> float:
+    """El ángulo entre `a` y `b`, en `[0, π]`."""
+    return abs(math.remainder(math.atan2(a.y, a.x) - math.atan2(b.y, b.x), math.tau))
+
+
+def donde_llega(spec: WeaponSpec, origen: Vector2, u: Vector2, t: float) -> Vector2:
+    offset = offset_at(spec, t)
+    return origen + u * offset.x + Vector2(-u.y, u.x) * offset.y
+
+
+@given(COORDENADA, COORDENADA, RAPIDEZ, RAPIDEZ)
+def test_con_el_punto_apunta_como_intercept(
+    x: float, y: float, vx: float, vy: float
+) -> None:
+    # Con un camino recto, apuntar con el camino entero es la anticipación de hoy
+    # (decisión 55): el mismo rumbo, con una tolerancia de 1e-6.
+    objetivo, velocidad, origen = Vector2(x, y), Vector2(vx, vy), Vector2(5, -3)
+    if objetivo.distance_to(origen) < 1:
+        return
+    esperado = intercept(origen, objetivo, velocidad, 300.0) - origen
+    u = aim_direction(POINT, origen, objetivo, velocidad)
+    assert u.length() == 1.0 or abs(u.length() - 1) < 1e-12
+    assert angulo_entre(u, esperado) < 1e-6
+
+
+def test_curva_llega_al_quieto() -> None:
+    # Borde: con una curva por la normal, el disparo sale torcido y llega igual.
+    curva = con_termino(
+        POINT, AdvanceTerm(kind="advance", axis="normal", coefficients=(0, 0, 200))
+    )
+    objetivo = Vector2(250, 100)
+    u = aim_direction(curva, Vector2(), objetivo, Vector2())
+    llegadas = [
+        donde_llega(curva, Vector2(), u, paso / 600).distance_to(objetivo)
+        for paso in range(3000)
+    ]
+    assert min(llegadas) < 0.5
+    # Y no sale derecho hacia él: la curva lo lleva.
+    assert angulo_entre(u, objetivo) > 0.05
+
+
+def test_mina_que_no_llega_apunta_a_donde_esta() -> None:
+    # Negativo: una mina a 150 nunca cruza a un enemigo a 400; apunta hacia él.
+    mina = replace(
+        POINT,
+        path=(AdvanceTerm(kind="advance", axis="along", coefficients=(150.0,)),),
+        lifetime=3.0,
+    )
+    objetivo = Vector2(0, 400)
+    u = aim_direction(mina, Vector2(), objetivo, Vector2(30, 0))
+    assert angulo_entre(u, objetivo) < 1e-12

@@ -22,7 +22,7 @@ from circlebh.audio.voices import (
     weapon_note,
     weapon_pattern,
 )
-from circlebh.balance import BALANCE, StarPolygonShape, WeaponSpec
+from circlebh.balance import BALANCE, CooldownCadence, StarPolygonShape, WeaponSpec
 from circlebh.world.enemy import Enemy
 
 VOICING = CHORDS[0][1]
@@ -150,7 +150,10 @@ def test_toda_nota_de_un_enemigo_esta_en_el_acorde(
 
 
 def arma(cooldown: float) -> WeaponSpec:
-    return replace(BALANCE.weapon, cooldown=cooldown)
+    cadencia = CooldownCadence(kind="cooldown", seconds=cooldown)
+    return replace(
+        BALANCE.weapon, birth=replace(BALANCE.weapon.birth, cadence=cadencia)
+    )
 
 
 def test_arma_punto_con_cooldown_06_es_e_3_16() -> None:

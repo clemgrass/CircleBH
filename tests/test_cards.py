@@ -15,12 +15,20 @@ from pygame.math import Vector2
 
 from circlebh.balance import (
     BALANCE,
+    AddChange,
+    AddElement,
+    AdvanceTerm,
     Balance,
     CardSpec,
+    CooldownCadence,
     KnobChange,
     LevelUpSpec,
     NewWeaponChange,
+    OperatorChange,
     PlayerChange,
+    SetChange,
+    SetValue,
+    WeaponSpec,
 )
 from circlebh.pilot import choose_at_random, pilot_intent
 from circlebh.world.cards import Loadout, Offer, apply, available, check_cards, deal
@@ -28,7 +36,7 @@ from circlebh.world.enemy import Enemy
 from circlebh.world.events import CardChosen, Shot
 from circlebh.world.experience import Orb, level_cost
 from circlebh.world.game import World
-from circlebh.world.weapons import ProjectileWeapon
+from circlebh.world.weapons import ProjectileWeapon, WeaponContext
 
 PUNTO = BALANCE.weapon
 MANO = LevelUpSpec(freeze_steps=12, hand_size=3, max_weapons=4, rerolls=1, banishes=1)
@@ -79,90 +87,235 @@ def arma_nueva() -> CardSpec:
     )
 
 
-def equipo(*armas: str) -> Loadout:
-    """Lo que tiene un jugador con las armas `armas`, todas iguales al punto."""
+def agregar(
+    *elementos: AddElement, field: str = "", values: tuple[float, ...] = (0.0,)
+) -> CardSpec:
+    """Una tarjeta de ejemplo que suma `elementos` a sus listas."""
+    change = AddChange(
+        kind="add", elements=elementos, field=field, values=values, lifetime=0.0
+    )
+    return CardSpec(
+        title="suma", symbol="+", family="term", weapons=(), change=change, shape=True
+    )
+
+
+def poner(
+    valor: SetValue, field: str = "", values: tuple[float, ...] = (0.0,)
+) -> CardSpec:
+    """Una tarjeta de ejemplo que pone un valor único."""
+    change = SetChange(
+        kind="set", value=valor, field=field, values=values, lifetime=0.0
+    )
+    return CardSpec(
+        title="regla", symbol="=", family="rule", weapons=(), change=change, shape=True
+    )
+
+
+def operador(cual: str) -> CardSpec:
+    """Una tarjeta de ejemplo de `d/dt` o `∫dt`."""
+    change = OperatorChange(kind="operator", operator=cual, lifetime=0.0)  # type: ignore[arg-type]
+    return CardSpec(
+        title=cual,
+        symbol=cual,
+        family="operator",
+        weapons=(),
+        change=change,
+        shape=True,
+    )
+
+
+def avance(eje: str, *coeficientes: float) -> AdvanceTerm:
+    return AdvanceTerm(kind="advance", axis=eje, coefficients=coeficientes)  # type: ignore[arg-type]
+
+
+def equipo(*armas: str, base: WeaponSpec = PUNTO) -> Loadout:
+    """Lo que tiene un jugador con las armas `armas`, todas iguales a `base`."""
     return Loadout(
-        weapons=dict.fromkeys(armas, PUNTO),
+        weapons=dict.fromkeys(armas, base),
+        taken={arma: () for arma in armas},
+        base=base,
         player=BALANCE.player,
         rerolls=1,
         banishes=1,
     )
 
 
+def tomar(estado: Loadout, cartas: dict[str, CardSpec], *ofertas: Offer) -> Loadout:
+    """`estado` después de elegir `ofertas`, en ese orden."""
+    for oferta in ofertas:
+        estado = apply(oferta, estado, cartas)
+    return estado
+
+
 # --- apply ---
 
 
 def test_perilla_multiplica_su_campo() -> None:
-    cartas = {"seguido": perilla("cooldown", values=(0.8,))}
-    nuevo = apply(Offer("seguido", "a", 0.8), equipo("a"), cartas, PUNTO)
-    assert nuevo.weapons["a"].cooldown == pytest.approx(PUNTO.cooldown * 0.8)
+    cartas = {"seguido": perilla("birth.cadence.seconds", values=(0.8,))}
+    nuevo = apply(Offer("seguido", "a", 0.8), equipo("a"), cartas)
+    assert nuevo.weapons["a"].birth.cadence.seconds == pytest.approx(0.6 * 0.8)
 
 
-def test_perilla_llega_a_un_campo_anidado() -> None:
-    cartas = {"rapido": perilla("advance.coefficient", op="add", values=(50.0,))}
-    nuevo = apply(Offer("rapido", "a", 50.0), equipo("a"), cartas, PUNTO)
-    assert nuevo.weapons["a"].advance.coefficient == PUNTO.advance.coefficient + 50
-    assert nuevo.weapons["a"].advance.degree == PUNTO.advance.degree
+def test_perilla_llega_a_una_lista_de_numeros() -> None:
+    # Sobre `coefficients`, la perilla cambia cada número.
+    cartas = {"rapido": perilla("path.advance.coefficients", values=(2.0,))}
+    nuevo = apply(Offer("rapido", "a", 2.0), equipo("a"), cartas)
+    assert nuevo.weapons["a"].path == (avance("along", 0.0, 600.0),)
 
 
 def test_perilla_solo_cambia_su_arma() -> None:
-    cartas = {"seguido": perilla("cooldown")}
-    nuevo = apply(Offer("seguido", "a", 2.0), equipo("a", "b"), cartas, PUNTO)
+    cartas = {"seguido": perilla("birth.cadence.seconds")}
+    nuevo = apply(Offer("seguido", "a", 2.0), equipo("a", "b"), cartas)
     assert nuevo.weapons["b"] == PUNTO
 
 
 def test_perilla_entera_queda_entera() -> None:
-    # Borde: `copies` es un entero, y multiplicarlo no lo deja en 1.5.
-    cartas = {"copias": perilla("copies", values=(1.5,))}
-    nuevo = apply(Offer("copias", "a", 1.5), equipo("a"), cartas, PUNTO)
-    assert nuevo.weapons["a"].copies == 2
-    assert isinstance(nuevo.weapons["a"].copies, int)
+    # Borde: `lines` es un entero, y multiplicarlo no lo deja en 1.5.
+    cartas = {"lineas": perilla("payload.lines", values=(1.5,))}
+    nuevo = apply(Offer("lineas", "a", 1.5), equipo("a"), cartas)
+    assert nuevo.weapons["a"].payload.lines == 2
+    assert isinstance(nuevo.weapons["a"].payload.lines, int)
+
+
+# --- El rearmado desde la base (decisión 6 de la spec del catálogo) ---
+
+CATALOGO_DE_PRUEBA = {
+    "mas": perilla("birth.cadence.seconds", op="add", values=(0.1,)),
+    "por": perilla("birth.cadence.seconds", values=(0.5,)),
+    "rapido": perilla("path.advance.coefficients", values=(2.0,)),
+    "derivar": operador("derive"),
+    "integrar": operador("integrate"),
+    "curva": agregar(avance("normal", 0.0, 0.0, 40.0)),
+}
+OFERTAS = [
+    Offer("mas", "a", 0.1),
+    Offer("por", "a", 0.5),
+    Offer("rapido", "a", 2.0),
+    Offer("derivar", "a", 0.0),
+    Offer("integrar", "a", 0.0),
+    Offer("curva", "a", 0.0),
+    Offer("curva", "a", 0.0),
+]
+
+
+@given(st.permutations(OFERTAS))
+def test_cualquier_orden_da_el_mismo_spec(orden: list[Offer]) -> None:
+    # ADR 0029: dos partidas con las mismas tarjetas dan la misma arma.
+    en_orden = tomar(equipo("a"), CATALOGO_DE_PRUEBA, *OFERTAS)
+    al_azar = tomar(equipo("a"), CATALOGO_DE_PRUEBA, *orden)
+    assert al_azar.weapons == en_orden.weapons
+
+
+@pytest.mark.parametrize(
+    "base", [PUNTO, replace(PUNTO, path=(avance("along", 50, 300),))]
+)
+def test_derivar_e_integrar_se_cancelan(base: WeaponSpec) -> None:
+    # Borde: los operadores se cuentan netos, así que se deshacen también con `c₀ ≠ 0`,
+    # aunque `d/dt` lo pierda.
+    estado = equipo("a", base=base)
+    for orden in (["derivar", "integrar"], ["integrar", "derivar"]):
+        ofertas = [Offer(nombre, "a", 0.0) for nombre in orden]
+        assert tomar(estado, CATALOGO_DE_PRUEBA, *ofertas).weapons["a"] == base
+
+
+def test_dos_armonicos_iguales_quedan_dos() -> None:
+    # Foco 1: una tarjeta tomada dos veces suma dos elementos iguales.
+    nuevo = tomar(equipo("a"), CATALOGO_DE_PRUEBA, *[Offer("curva", "a", 0.0)] * 2)
+    curvas = [t for t in nuevo.weapons["a"].path if t.axis == "normal"]
+    assert len(curvas) == 2
+
+
+def test_perilla_cambia_todos_los_de_su_kind() -> None:
+    # Confirmación del ADR 0034: una perilla de un `kind` cambia todos sus elementos.
+    nuevo = tomar(
+        equipo("a"),
+        CATALOGO_DE_PRUEBA,
+        Offer("curva", "a", 0.0),
+        Offer("rapido", "a", 2.0),
+    )
+    assert set(nuevo.weapons["a"].path) == {
+        avance("along", 0.0, 600.0),
+        avance("normal", 0.0, 0.0, 80.0),
+    }
+
+
+def test_perilla_de_un_kind_que_no_hay_no_se_ofrece() -> None:
+    # Negativo: el punto no tiene reacciones al pegar.
+    cartas = {"atravesar": perilla("hit.pierce.count", op="add", values=(1.0,))}
+    assert available(equipo("a"), cartas, MANO, set()) == []
+
+
+def test_reparto_elegido_no_ofrece_otro() -> None:
+    # Foco 5: lo que se excluye se elige una vez por arma.
+    cartas = {
+        "lenta": poner(CooldownCadence(kind="cooldown", seconds=1.0)),
+        "rapida": poner(CooldownCadence(kind="cooldown", seconds=0.2)),
+    }
+    assert available(equipo("a"), cartas, MANO, set()) == [
+        ("lenta", "a"),
+        ("rapida", "a"),
+    ]
+    elegida = apply(Offer("lenta", "a", 0.0), equipo("a"), cartas)
+    assert available(elegida, cartas, MANO, set()) == []
+
+
+def test_set_reemplaza_su_numero_por_semilla() -> None:
+    cartas = {"cada": poner(CooldownCadence(kind="cooldown", seconds=1.0), "seconds")}
+    nuevo = apply(Offer("cada", "a", 0.3), equipo("a"), cartas)
+    assert nuevo.weapons["a"].birth.cadence == CooldownCadence("cooldown", 0.3)
+
+
+def test_perilla_set_se_elige_una_vez() -> None:
+    # Borde: dos perillas `set` sobre el mismo número dependerían del orden.
+    cartas = {"rastro": perilla("trail.gap", op="set", values=(0.1, 0.2))}
+    elegida = apply(Offer("rastro", "a", 0.1), equipo("a"), cartas)
+    assert elegida.weapons["a"].trail.gap == 0.1
+    assert available(elegida, cartas, MANO, set()) == []
 
 
 def test_tarjeta_del_jugador_cambia_su_spec() -> None:
     cartas = {"chico": del_jugador("radius", (0.9,))}
-    nuevo = apply(Offer("chico", "", 0.9), equipo("a"), cartas, PUNTO)
+    nuevo = apply(Offer("chico", "", 0.9), equipo("a"), cartas)
     assert nuevo.player.radius == pytest.approx(BALANCE.player.radius * 0.9)
     assert nuevo.weapons == equipo("a").weapons
 
 
 def test_tarjeta_de_rerolls_suma_usos() -> None:
     cartas = {"otra": del_jugador("rerolls", (2.0,))}
-    nuevo = apply(Offer("otra", "", 2.0), equipo("a"), cartas, PUNTO)
+    nuevo = apply(Offer("otra", "", 2.0), equipo("a"), cartas)
     assert nuevo.rerolls == 2
     assert nuevo.player == BALANCE.player
 
 
 def test_arma_nueva_suma_otra_funcion_igual_a_la_base() -> None:
     # ADR 0033: `f₂` parte igual al punto del inicio, aunque `f₁` ya esté mejorada.
-    mejorada = replace(PUNTO, cooldown=0.1)
-    estado = Loadout({"f1": mejorada}, BALANCE.player, rerolls=1, banishes=1)
-    cartas = {"otra": arma_nueva()}
-    nuevo = apply(Offer("otra", "f2", 0.0), estado, cartas, PUNTO)
-    assert nuevo.weapons == {"f1": mejorada, "f2": PUNTO}
+    cartas = {"otra": arma_nueva(), "seguido": perilla("birth.cadence.seconds")}
+    estado = apply(Offer("seguido", "f1", 2.0), equipo("f1"), cartas)
+    nuevo = apply(Offer("otra", "f2", 0.0), estado, cartas)
+    assert nuevo.weapons == {"f1": estado.weapons["f1"], "f2": PUNTO}
+    assert nuevo.taken["f2"] == ()
 
 
 # --- available ---
 
 
 def test_tarjeta_sin_armas_sirve_para_todas() -> None:
-    cartas = {"seguido": perilla("cooldown")}
+    cartas = {"seguido": perilla("birth.cadence.seconds")}
     pares = available(equipo("a", "b"), cartas, MANO, set())
     assert pares == [("seguido", "a"), ("seguido", "b")]
 
 
 def test_tarjeta_de_otra_arma_no_se_ofrece() -> None:
     # Negativo: la tarjeta es del arma "c", y no la tienes.
-    cartas = {"seguido": perilla("cooldown", weapons=("c",))}
+    cartas = {"seguido": perilla("birth.cadence.seconds", weapons=("c",))}
     assert available(equipo("a"), cartas, MANO, set()) == []
 
 
 def test_tarjeta_sin_efecto_no_se_ofrece() -> None:
-    # Negativo: multiplicar un avance de 0 lo deja en 0.
-    quieto = replace(PUNTO, advance=replace(PUNTO.advance, coefficient=0.0))
-    estado = Loadout({"a": quieto}, BALANCE.player, rerolls=1, banishes=1)
-    cartas = {"rapido": perilla("advance.coefficient")}
-    assert available(estado, cartas, MANO, set()) == []
+    # Negativo: multiplicar un avance sin coeficientes no cambia nada.
+    quieto = replace(PUNTO, path=(avance("along"),), lifetime=1.0)
+    cartas = {"rapido": perilla("path.advance.coefficients")}
+    assert available(equipo("a", base=quieto), cartas, MANO, set()) == []
 
 
 def test_tarjeta_del_jugador_va_sin_arma() -> None:
@@ -191,14 +344,17 @@ def test_no_ofrece_arma_nueva_con_cuatro() -> None:
 
 
 def test_tarjeta_desterrada_no_se_ofrece() -> None:
-    cartas = {"seguido": perilla("cooldown"), "rapido": del_jugador("speed")}
+    cartas = {
+        "seguido": perilla("birth.cadence.seconds"),
+        "rapido": del_jugador("speed"),
+    }
     pares = available(equipo("a"), cartas, MANO, {"seguido"})
     assert pares == [("rapido", "")]
 
 
 # --- deal ---
 
-CINCO = {f"c{i}": perilla("cooldown", values=(0.5, 0.8)) for i in range(5)}
+CINCO = {f"c{i}": perilla("birth.cadence.seconds", values=(0.5, 0.8)) for i in range(5)}
 """Cinco tarjetas con efecto sobre cualquier arma, sin cambiar la forma."""
 
 
@@ -225,7 +381,7 @@ def test_misma_semilla_misma_mano(seed: int) -> None:
 @given(seed=st.integers(min_value=0, max_value=10**6))
 def test_mano_favorece_las_formas(seed: int) -> None:
     # Con una sola tarjeta de forma entre seis, siempre sale.
-    cartas = CINCO | {"forma": perilla("spin", op="add", shape=True)}
+    cartas = CINCO | {"forma": perilla("reach", op="add", shape=True)}
     mano = deal(equipo("a"), cartas, MANO, set(), random.Random(seed))
     assert "forma" in {oferta.card for oferta in mano}
 
@@ -245,13 +401,13 @@ def test_sin_tarjetas_la_mano_queda_vacia() -> None:
 
 
 def test_rechaza_perilla_de_un_campo_que_no_existe() -> None:
-    balance = replace(BALANCE, cards={"mala": perilla("advance.speed")})
+    balance = replace(BALANCE, cards={"mala": perilla("path.advance.speed")})
     with pytest.raises(ValueError, match=r"cards\.mala\.change\.field"):
         check_cards(balance)
 
 
 def test_rechaza_perilla_de_un_campo_que_no_es_numero() -> None:
-    balance = replace(BALANCE, cards={"mala": perilla("mirror")})
+    balance = replace(BALANCE, cards={"mala": perilla("anchor")})
     with pytest.raises(ValueError, match=r"cards\.mala\.change\.field"):
         check_cards(balance)
 
@@ -259,18 +415,26 @@ def test_rechaza_perilla_de_un_campo_que_no_es_numero() -> None:
 @pytest.mark.parametrize("arma", ["f5", "f0", "point"])
 def test_rechaza_tarjeta_de_un_arma_que_no_puede_haber(arma: str) -> None:
     # Negativo: con `max_weapons = 4`, las armas son `f1` a `f4`.
-    balance = replace(BALANCE, cards={"mala": perilla("cooldown", weapons=(arma,))})
+    balance = replace(
+        BALANCE, cards={"mala": perilla("birth.cadence.seconds", weapons=(arma,))}
+    )
     with pytest.raises(ValueError, match=r"cards\.mala\.weapons"):
         check_cards(balance)
 
 
 def test_acepta_tarjeta_de_la_ultima_arma() -> None:
     # Borde: `f4` existe con `max_weapons = 4`.
-    check_cards(replace(BALANCE, cards={"buena": perilla("cooldown", weapons=("f4",))}))
+    check_cards(
+        replace(
+            BALANCE, cards={"buena": perilla("birth.cadence.seconds", weapons=("f4",))}
+        )
+    )
 
 
 def test_rechaza_tarjeta_sin_valores() -> None:
-    balance = replace(BALANCE, cards={"mala": perilla("cooldown", values=())})
+    balance = replace(
+        BALANCE, cards={"mala": perilla("birth.cadence.seconds", values=())}
+    )
     with pytest.raises(ValueError, match=r"cards\.mala\.change\.values"):
         check_cards(balance)
 
@@ -348,7 +512,7 @@ def test_elegir_cambia_el_arma() -> None:
     world.hand = (Offer("point_cooldown", "f1", 0.8),)
     world.choose(0)
     [arma] = world.weapons
-    assert arma.spec.cooldown == pytest.approx(PUNTO.cooldown * 0.8)
+    assert arma.spec.birth.cadence.seconds == pytest.approx(0.6 * 0.8)
 
 
 def test_elegir_arma_nueva_suma_f2() -> None:
@@ -369,7 +533,7 @@ def test_mejorar_f2_no_cambia_f1() -> None:
     world.hand = (Offer("point_cooldown", "f2", 0.8),)
     world.choose(0)
     assert world.arsenal["f1"].spec == BALANCE.weapon
-    assert world.arsenal["f2"].spec.cooldown == pytest.approx(PUNTO.cooldown * 0.8)
+    assert world.arsenal["f2"].spec.birth.cadence.seconds == pytest.approx(0.6 * 0.8)
 
 
 def test_elegir_emite_card_chosen_en_el_paso_siguiente() -> None:
@@ -521,11 +685,22 @@ def test_reroll_y_banish_sin_mano_no_hacen_nada() -> None:
 def test_cooldown_no_baja_de_un_paso() -> None:
     # Foco 4: un cooldown menor que un paso dispara una vez por paso, nunca más.
     hexagono = replace(BALANCE.enemies["hexagon"], speed=0.0, patterns=(), actions=())
-    arma = ProjectileWeapon(replace(PUNTO, cooldown=0.001), 0)
-    enemigos = [Enemy(hexagono, Vector2(10_000, 0))]
+    cada_milesima = CooldownCadence(kind="cooldown", seconds=0.001)
+    arma = ProjectileWeapon(
+        replace(PUNTO, birth=replace(PUNTO.birth, cadence=cada_milesima)), 0
+    )
+    contexto = WeaponContext(
+        player_position=Vector2(),
+        player_velocity=Vector2(),
+        player_radius=BALANCE.player.radius,
+        player_speed=BALANCE.player.speed,
+        enemies=[Enemy(hexagono, Vector2(10_000, 0))],
+        steps=0,
+        bar_seconds=2.0,
+        charges=BALANCE.charges,
+    )
     disparos = [
-        sum(isinstance(e, Shot) for e in arma.update(Vector2(), enemigos))
-        for _ in range(30)
+        sum(isinstance(e, Shot) for e in arma.update(contexto)) for _ in range(30)
     ]
     assert disparos == [1] * 30
 

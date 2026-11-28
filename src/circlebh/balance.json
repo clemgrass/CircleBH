@@ -772,25 +772,51 @@
   },
   "weapon": {
     "title": "Punto",
-    "kind": "projectile",
-    "frame": "cartesian",
-    "aim": "nearest",
-    "advance": {
-      "coefficient": 300.0,
-      "degree": 1
+    "birth": {
+      "aim": {
+        "kind": "ranked",
+        "order": "nearest"
+      },
+      "cadence": {
+        "kind": "cooldown",
+        "seconds": 0.6
+      },
+      "origin": {
+        "kind": "player"
+      },
+      "spread": {
+        "kind": "single"
+      },
+      "copies": []
     },
-    "harmonics": [],
-    "spin": 0.0,
-    "copies": 1,
-    "mirror": false,
-    "parallel": 0.0,
+    "path": [
+      {
+        "kind": "advance",
+        "axis": "along",
+        "coefficients": [
+          0.0,
+          300.0
+        ]
+      }
+    ],
+    "anchor": {
+      "kind": "birth"
+    },
+    "hit": [],
+    "end": {
+      "kind": "vanish"
+    },
+    "trail": {
+      "gap": 0.0,
+      "lifetime": 2.0
+    },
     "payload": {
       "size": 0.0,
-      "lines": 1,
-      "pierce": 0
+      "growth": 0.0,
+      "lines": 1
     },
-    "cooldown": 0.6,
     "reach": 700.0,
+    "lifetime": 0.0,
     "tau": 0.5
   },
   "enemy_bullet": {
@@ -821,7 +847,7 @@
       "weapons": [],
       "change": {
         "kind": "knob",
-        "field": "advance.coefficient",
+        "field": "path.advance.coefficients",
         "op": "mul",
         "values": [
           1.25
@@ -836,7 +862,7 @@
       "weapons": [],
       "change": {
         "kind": "knob",
-        "field": "cooldown",
+        "field": "birth.cadence.seconds",
         "op": "mul",
         "values": [
           0.8

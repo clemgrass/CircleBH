@@ -34,7 +34,7 @@ from circlebh.render.palette import Palette
 from circlebh.viewport import Viewport
 from circlebh.world.cards import Loadout, apply
 from circlebh.world.game import World
-from circlebh.world.terms import advance_at, projectile_offset
+from circlebh.world.terms import offset_at
 
 CARD_SIZE = (300.0, 420.0)
 """El ancho y el alto de una tarjeta, en unidades del plano."""
@@ -60,6 +60,7 @@ PREVIEW_SECONDS = 8.0
 FAMILY_NAMES = {
     "knob": "PERILLA",
     "term": "SUMA",
+    "rule": "REGLA",
     "operator": "OPERADOR",
     "weapon": "ARMA NUEVA",
     "player": "JUGADOR",
@@ -67,12 +68,12 @@ FAMILY_NAMES = {
 """El tipo que muestra la tarjeta arriba, por su `family`."""
 
 SYMBOLS = {
-    "advance.coefficient": "v",
-    "cooldown": "cooldown",
+    "path.advance.coefficients[1]": "v",
+    "birth.cadence.seconds": "cooldown",
     "reach": "alcance",
-    "spin": "Ω",
+    "lifetime": "duración",
     "tau": "τ",
-    "copies": "n",
+    "payload.lines": "líneas",
     "speed": "speed",
     "radius": "r",
     "charge": "q",
@@ -81,7 +82,7 @@ SYMBOLS = {
 }
 """Cómo se escribe cada campo en el reverso. Uno que no está aquí va con su ruta."""
 
-UNITS = {"cooldown": " s", "tau": " s", "spin": " rad/s"}
+UNITS = {"birth.cadence.seconds": " s", "tau": " s", "lifetime": " s"}
 """Las unidades que se escriben después del valor."""
 
 PLAYER_FORMULAS = {
@@ -152,7 +153,7 @@ def card_views(world: World) -> list[CardView]:
     views = []
     for offer in world.hand:
         spec = world.balance.cards[offer.card]
-        after = apply(offer, before, world.balance.cards, world.balance.weapon)
+        after = apply(offer, before, world.balance.cards)
         if isinstance(spec.change, PlayerChange):
             changes = _diff(_player_numbers(before), _player_numbers(after))
             views.append(CardView(spec, None, "", after.player, changes))
@@ -335,18 +336,22 @@ def _draw_weapon_preview(
     time: float,
     palette: Palette,
 ) -> None:
-    """El arma disparando sola hacia la derecha, sin enemigos, con los mismos términos
-    que en el plano (`world/terms.py`). El alcance llena la caja."""
+    """El arma disparando sola hacia la derecha, sin enemigos, con el mismo camino que
+    en el plano (`world/terms.py`). El alcance llena la caja."""
     origin = Vector2(box.left + viewport.width(8), box.centery)
     scale = (box.width - viewport.width(16)) / spec.reach
     dot = max(2, viewport.width(3))
     pygame.draw.circle(surface, palette.foreground, origin, max(3, viewport.width(6)))
-    shot = math.floor(time / spec.cooldown)
+    cooldown = spec.birth.cadence.seconds
+    shot = math.floor(time / cooldown)
     for k in range(shot, -1, -1):
-        age = time - k * spec.cooldown
-        if age > PREVIEW_SECONDS or advance_at(spec, age) >= spec.reach:
+        age = time - k * cooldown
+        lifetime_over = spec.lifetime > 0 and age >= spec.lifetime
+        if age > PREVIEW_SECONDS or lifetime_over:
             break
-        offset = projectile_offset(spec, age)
+        offset = offset_at(spec, age)
+        if offset.length() >= spec.reach:
+            continue
         # La Y del plano va hacia arriba; la de la pantalla, hacia abajo.
         point = origin + Vector2(offset.x, -offset.y) * scale
         if box.collidepoint(point):
@@ -381,22 +386,36 @@ def _draw_player_preview(
 
 
 def weapon_formula(spec: WeaponSpec, name: str) -> str:
-    """La fórmula del arma `name`, como `f₂(t) = p₀ + v·t·û`, escrita desde sus
-    términos (ADR 0029 y 0033)."""
-    advance = ""
-    if spec.advance.coefficient:
-        advance = ("v·τ", "v·t", "v·t²/2τ")[spec.advance.degree]
-    waves = " + ".join(
-        f"A{_sub(i)}·sin(k{_sub(i)}t + φ{_sub(i)})"
-        for i in range(1, len(spec.harmonics) + 1)
-    )
-    if spec.frame == "polar":
-        radius = " + ".join(term for term in (advance, waves) if term) or "0"
-        return f"{name}(t) = p₀ + ({radius})·(cos Ωt, sin Ωt)"
-    terms = [f"{advance}·û"] if advance else []
-    if waves:
-        terms.append(f"({waves})·n̂")
+    """La fórmula del arma `name`, como `f₂(t) = p₀ + v·t·û`, escrita desde los
+    términos de su camino (ADR 0034): los de `û` y los de `n̂`, cada grupo sumado."""
+    axes = {"along": "û", "normal": "n̂"}
+    terms = []
+    for axis, unit in axes.items():
+        parts = [
+            _monomial(i)
+            for term in spec.path
+            if term.axis == axis
+            for i, c in enumerate(term.coefficients)
+            if c
+        ]
+        if len(parts) == 1:
+            terms.append(f"{parts[0]}·{unit}")
+        elif parts:
+            terms.append(f"({' + '.join(parts)})·{unit}")
     return f"{name}(t) = p₀ + " + " + ".join(terms) if terms else f"{name}(t) = p₀"
+
+
+SUPERSCRIPTS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+"""Las cifras como superíndices, para `str.translate`."""
+
+
+def _monomial(i: int) -> str:
+    """El término `i` de un avance: `c₀`, `v·t` y `cᵢ·tⁱ`."""
+    if i == 0:
+        return "c₀"
+    if i == 1:
+        return "v·t"
+    return f"c{_sub(i)}·t{str(i).translate(SUPERSCRIPTS)}"
 
 
 def number(value: float) -> str:
@@ -474,12 +493,27 @@ def _diff(old: Json, new: Json) -> tuple[Change, ...]:
 
 
 def _flatten(data: Json, prefix: str) -> dict[str, Json]:
-    """`{"advance": {"coefficient": 300}}` → `{"advance.coefficient": 300}`."""
-    if not isinstance(data, dict):
-        return {prefix: data}
+    """`{"birth": {"cadence": {"seconds": 0.6}}}` → `{"birth.cadence.seconds": 0.6}`.
+
+    Un elemento de una lista va por su `kind`, y un número de una lista, por su índice:
+    `path.advance.coefficients[1]`. Dos elementos del mismo `kind` llevan su número de
+    orden: `path.harmonic#2.amplitude`."""
     flat: dict[str, Json] = {}
-    for key, value in data.items():
-        flat |= _flatten(value, f"{prefix}.{key}" if prefix else key)
+    if isinstance(data, dict):
+        for key, value in data.items():
+            flat |= _flatten(value, f"{prefix}.{key}" if prefix else key)
+    elif isinstance(data, list):
+        seen: dict[str, int] = {}
+        for index, item in enumerate(data):
+            if isinstance(item, dict) and isinstance(item.get("kind"), str):
+                kind = str(item["kind"])
+                seen[kind] = seen.get(kind, 0) + 1
+                name = kind if seen[kind] == 1 else f"{kind}#{seen[kind]}"
+                flat |= _flatten(item, f"{prefix}.{name}")
+            else:
+                flat |= _flatten(item, f"{prefix}[{index}]")
+    else:
+        flat[prefix] = data
     return flat
 
 

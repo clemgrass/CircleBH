@@ -96,6 +96,9 @@ def _load_dataclass(cls: type, data: object, field: str) -> object:
     mapping = _expect_object(data, field)
     hints = typing.get_type_hints(cls)
     names = [f.name for f in dataclasses.fields(cls)]
+    if "kind" in names and "kind" in mapping:
+        # El `kind` dice qué es: si no calza, los demás campos son de otra clase.
+        _load_value(hints["kind"], mapping["kind"], _join(field, "kind"))
     for name in names:
         if name not in mapping:
             raise DataFileError(_join(field, name), "falta el campo")
