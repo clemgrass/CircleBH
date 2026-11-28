@@ -679,6 +679,43 @@ def test_la_vuelta_de_una_bala_quieta_termina() -> None:
     assert weapon.bullets == []
 
 
+def test_la_orbita_de_una_copia_reflejada_nace_en_el_golpe() -> None:
+    # La hija de la órbita no hereda el reflejo: su círculo ya está en el plano.
+    hexagono = enemigo(100, 0)
+    madre = disparada(orbita())
+    madre.mirrored = True
+    golpe = Strike(hexagono, 0, Vector2(100, 24), Vector2(0, 1))
+    _, [hija] = on_hit(madre, golpe, contexto([hexagono]))
+    esperado = hexagono.position + Vector2(0, 1.2 * 24)
+    assert tuple(hija.position) == pytest.approx(tuple(esperado))
+
+
+def test_rebote_en_el_circulo_usa_la_normal_del_golpe() -> None:
+    # El borde del círculo no tiene una sola normal: es la que sale del centro al punto.
+    circulo = Enemy(BALANCE.enemies["circle"], Vector2(100, 0))
+    normal = circulo.line_normal(0, Vector2(100, 8))
+    assert tuple(normal) == pytest.approx((0.0, 1.0))
+
+
+def test_el_giro_del_empujon_se_apaga() -> None:
+    # El giro que da un empujón se frena con el roce del enemigo hasta su `spin`.
+    hexagono = Enemy(replace(HEXAGONO, friction=2.0), Vector2(100, 0))
+    hexagono.apply_impulse(Vector2(60, 0), hexagono.position + Vector2(0, 20))
+    girando = abs(hexagono.omega)
+    for _ in range(120):
+        hexagono.step(Vector2())
+    assert abs(hexagono.omega) < girando * 0.05
+
+
+def test_dividir_en_cero_no_cae() -> None:
+    # Negativo: una plantilla con `count` 0 suelta al menos una hija, sin dividir por 0.
+    hexagono = enemigo(100, 0)
+    _, hijas = on_hit(
+        disparada(con_reacciones(divide(0))), golpe_en(hexagono), contexto([hexagono])
+    )
+    assert len(hijas) == 1
+
+
 def test_sin_usos_desaparece() -> None:
     # Negativo: gastó su único uso en el primero, y muere en el segundo.
     fila = [enemigo(100, 0), enemigo(200, 0)]

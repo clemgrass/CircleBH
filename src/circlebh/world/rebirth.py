@@ -127,8 +127,8 @@ def on_hit(
             case SplitHit(count=m, depth=depth) if _use(bullet, "split", depth):
                 # Al final: la bala no siguió con ninguna de las anteriores.
                 return False, [
-                    child(bullet, strike.point, u.rotate_rad(math.tau * j / m), context)
-                    for j in range(max(1, m))
+                    child(bullet, strike.point, direction, context)
+                    for direction in _around(u, m)
                 ]
     return False, []
 
@@ -160,6 +160,8 @@ def _orbiter(
         lifetime=seconds,
     )
     orbiter = child(bullet, enemy.position, Vector2(1, 0), context, spec=spec)
+    # Su círculo ya está escrito en el plano: el reflejo de la madre lo daría vuelta.
+    orbiter.mirrored = False
     orbiter.anchor_to(enemy)
     return orbiter
 
@@ -199,6 +201,13 @@ def _neighbor(
     )
 
 
+def _around(u: Vector2, m: int) -> list[Vector2]:
+    """`m` direcciones en `Cₘ`, la primera `u`. Con menos de una, una sola: así una
+    plantilla con `count` 0 no divide por cero."""
+    m = max(1, m)
+    return [u.rotate_rad(math.tau * j / m) for j in range(m)]
+
+
 def on_end(bullet: Bullet, context: WeaponContext) -> list[Bullet]:
     """Lo que suelta `bullet` al terminar, por su alcance o su duración (T2 a T5). Una
     bala que muere al pegar no llega aquí. Las hijas de un estallido terminan con
@@ -208,14 +217,8 @@ def on_end(bullet: Bullet, context: WeaponContext) -> list[Bullet]:
             spec = replace(bullet.spec, end=VanishEnd(kind="vanish"))
             u = _heading(bullet)
             return [
-                child(
-                    bullet,
-                    bullet.position,
-                    u.rotate_rad(math.tau * j / m),
-                    context,
-                    spec=spec,
-                )
-                for j in range(max(1, m))
+                child(bullet, bullet.position, direction, context, spec=spec)
+                for direction in _around(u, m)
             ]
         case ReturnEnd() if bullet.distance > 0:
             # Una bala que no se movió no tiene a qué rapidez volver.

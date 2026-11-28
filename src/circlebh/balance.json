@@ -1393,11 +1393,11 @@
             "phase": -1.5707963267948966
           },
           {
-            "kind": "advance",
+            "kind": "harmonic",
             "axis": "normal",
-            "coefficients": [
-              30.0
-            ]
+            "amplitude": 30.0,
+            "k": 0.0,
+            "phase": 1.5707963267948966
           }
         ],
         "field": "k",

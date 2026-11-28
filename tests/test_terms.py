@@ -173,7 +173,9 @@ def test_bumeran_sigue_de_largo_y_vence() -> None:
 RIZO = (
     armonico("along", 30, 20, math.pi),
     armonico("normal", 30, 20, -math.pi / 2),
-    AdvanceTerm(kind="advance", axis="normal", coefficients=(30.0,)),
+    # La constante `R` es un armónico de `k = 0`: `R·sin(π/2)`. Así la escala la
+    # amplitud, como a los otros dos, y no la tocan las perillas de avance.
+    armonico("normal", 30, 0, math.pi / 2),
 )
 
 

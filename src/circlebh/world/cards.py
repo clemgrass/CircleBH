@@ -140,6 +140,9 @@ def build(
     for change, value in changes:
         if isinstance(change, AddChange):
             spec = _add(spec, change, value)
+    # Los avances se suman por eje antes de las perillas, para que una perilla que
+    # suma no dependa de cuántos avances había.
+    spec = canonical(spec)
     operators = [c for c, _ in changes if isinstance(c, OperatorChange)]
     net = sum(1 if c.operator == "integrate" else -1 for c in operators)
     for _ in range(abs(net)):
@@ -165,13 +168,46 @@ def build(
 def canonical(spec: WeaponSpec) -> WeaponSpec:
     """`spec` con sus listas en orden canónico: `path` por `PATH_ORDER`, las copias por
     `COPY_ORDER` y `hit` por `HIT_ORDER`. Dentro de un mismo `kind`, por su `repr`,
-    para que dos órdenes de las mismas tarjetas den el mismo `spec`."""
-    path = tuple(sorted(spec.path, key=lambda e: (PATH_ORDER.index(e.kind), repr(e))))
+    para que dos órdenes de las mismas tarjetas den el mismo `spec`.
+
+    Los avances del mismo eje se suman en uno, y uno que queda en cero sale: dos curvas
+    son una curva del doble, y dos que se anulan no dejan nada."""
+    merged = _merge_advances(spec.path)
+    path = tuple(sorted(merged, key=lambda e: (PATH_ORDER.index(e.kind), repr(e))))
     copies = tuple(
         sorted(spec.birth.copies, key=lambda e: (COPY_ORDER.index(e.kind), repr(e)))
     )
     hit = tuple(sorted(spec.hit, key=lambda e: (HIT_ORDER.index(e.kind), repr(e))))
     return replace(spec, path=path, hit=hit, birth=replace(spec.birth, copies=copies))
+
+
+def _merge_advances(path: tuple[PathTerm, ...]) -> list[PathTerm]:
+    """`path` con un solo avance por eje, la suma de los que había, coeficiente a
+    coeficiente. Uno que suma cero en todo sale."""
+    sums: dict[str, list[float]] = {}
+    others: list[PathTerm] = []
+    for term in path:
+        if isinstance(term, AdvanceTerm):
+            total = sums.setdefault(term.axis, [])
+            total.extend([0.0] * (len(term.coefficients) - len(total)))
+            for i, c in enumerate(term.coefficients):
+                total[i] += c
+        else:
+            others.append(term)
+    advances: list[PathTerm] = [
+        AdvanceTerm(kind="advance", axis=axis, coefficients=_trimmed(total))  # type: ignore[arg-type]
+        for axis, total in sums.items()
+        if any(total)
+    ]
+    return advances + others
+
+
+def _trimmed(coefficients: list[float]) -> tuple[float, ...]:
+    """Sin los ceros del final."""
+    end = len(coefficients)
+    while end and coefficients[end - 1] == 0:
+        end -= 1
+    return tuple(coefficients[:end])
 
 
 def _put(spec: WeaponSpec, change: SetChange, value: float) -> WeaponSpec:
@@ -181,12 +217,30 @@ def _put(spec: WeaponSpec, change: SetChange, value: float) -> WeaponSpec:
 
 
 def _add(spec: WeaponSpec, change: AddChange, value: float) -> WeaponSpec:
-    """`spec` con los elementos de `change` al final de sus listas."""
+    """`spec` con los elementos de `change` al final de sus listas.
+
+    El valor por semilla reemplaza `field` solo en los elementos que lo tienen igual
+    que el primero de la plantilla: en el rizo, la `k` de sus dos armónicos que giran,
+    y no el 0 de su constante."""
+    shared = _field_value(change.elements, change.field)
     for element in change.elements:
-        added = _with_field(element, change.field, value)
+        same = _field_value((element,), change.field) == shared
+        added = _with_field(element, change.field, value) if same else element
         where = _list_of(added)
         spec = _set_path(spec, where, (*_get_path(spec, where), added))
     return spec
+
+
+def _field_value(elements: Sequence[object], field: str) -> object:
+    """El número `field` del primero de `elements` que lo tiene, o `None`."""
+    name, index = _split_index(field)
+    for element in elements:
+        if name and hasattr(element, name):
+            current = getattr(element, name)
+            if index is None:
+                return current
+            return current[index] if index < len(current) else None
+    return None
 
 
 def _with_field[T](element: T, field: str, value: float) -> T:
@@ -301,15 +355,11 @@ def loadout_shape(state: Loadout) -> tuple[tuple[object, ...], ...]:
 
 
 def _changes_shape(
-    pair: tuple[str, str], state: Loadout, cards: Mapping[str, CardSpec]
+    outcomes: list[tuple[float, Loadout]], before: tuple[tuple[object, ...], ...]
 ) -> bool:
-    """Si alguno de los valores con efecto del par cambia la clase de forma."""
-    name, target = pair
-    before = loadout_shape(state)
-    return any(
-        loadout_shape(apply(Offer(name, target, value), state, cards)) != before
-        for value in _values_with_effect(name, target, state, cards)
-    )
+    """Si alguno de los resultados con efecto de un par cambia la clase de forma, que
+    era `before`."""
+    return any(loadout_shape(after) != before for _, after in outcomes)
 
 
 # --- Lo que se ofrece ---
@@ -324,14 +374,30 @@ def available(
     """Los pares (tarjeta, arma) que tienen efecto sobre `state`, en el orden de `cards`
     y de las armas. Una tarjeta del jugador va con el arma `""`, y una de arma nueva,
     con la `fₖ` que suma. No entran las sacadas con banish."""
-    pairs: list[tuple[str, str]] = []
+    return list(_choices(state, cards, spec, banished))
+
+
+def _choices(
+    state: Loadout,
+    cards: Mapping[str, CardSpec],
+    spec: LevelUpSpec,
+    banished: set[str],
+) -> dict[tuple[str, str], list[tuple[float, Loadout]]]:
+    """Cada par (tarjeta, arma) con efecto, con sus valores con efecto y lo que el
+    jugador tendría con cada uno. Se calcula una vez por reparto, y cada valor rearma
+    su arma una sola vez: con cuatro armas son cientos de rearmados."""
+    current = {
+        name: build(state.base, state.taken[name], cards) for name in state.weapons
+    }
+    choices: dict[tuple[str, str], list[tuple[float, Loadout]]] = {}
     for name, card in cards.items():
         if name in banished:
             continue
         for target in _targets(card, state, spec):
-            if _values_with_effect(name, target, state, cards):
-                pairs.append((name, target))
-    return pairs
+            outcomes = _outcomes(name, target, state, cards, current)
+            if outcomes:
+                choices[(name, target)] = outcomes
+    return choices
 
 
 def deal(
@@ -348,8 +414,12 @@ def deal(
     sin ninguno, la mano queda vacía. El valor de cada tarjeta se sortea entre los de su
     lista que tienen efecto.
     """
-    pairs = available(state, cards, spec, banished)
-    shaped = [pair for pair in pairs if _changes_shape(pair, state, cards)]
+    choices = _choices(state, cards, spec, banished)
+    pairs = list(choices)
+    before = loadout_shape(state)
+    shaped = [
+        pair for pair, outcomes in choices.items() if _changes_shape(outcomes, before)
+    ]
     hand: list[tuple[str, str]] = []
     if shaped:
         hand.append(rng.choice(shaped))
@@ -357,7 +427,7 @@ def deal(
     hand += rng.sample(rest, min(spec.hand_size - len(hand), len(rest)))
     rng.shuffle(hand)
     return tuple(
-        Offer(name, target, rng.choice(_values_with_effect(name, target, state, cards)))
+        Offer(name, target, rng.choice([value for value, _ in choices[(name, target)]]))
         for name, target in hand
     )
 
@@ -441,8 +511,28 @@ def check_cards(balance: Balance) -> None:
                         f"{where}.change.field: {change.field} no es un número de"
                         " lo que pone"
                     )
+                for element in elements:
+                    if _empty(element):
+                        raise ValueError(
+                            f"{where}.change: {element.kind} necesita al menos uno"
+                        )
         if not change.values:
             raise ValueError(f"{where}.change.values: tiene que traer al menos uno")
+
+
+COUNTED = ("rotated", "sectors", "fan", "split", "burst")
+"""Los `kind` cuyo `count` reparte puntos: con 0 no hay qué repartir."""
+
+
+def _empty(element: object) -> bool:
+    """Si una plantilla no se puede armar: un reparto, una división o un estallido de 0
+    puntos, o un ritmo de 0 golpes."""
+    kind = getattr(element, "kind", "")
+    if kind in COUNTED:
+        return getattr(element, "count", 1) < 1
+    if kind == "rhythm":
+        return getattr(element, "hits", 1) < 1
+    return False
 
 
 def _targets(card: CardSpec, state: Loadout, spec: LevelUpSpec) -> list[str]:
@@ -458,37 +548,60 @@ def _targets(card: CardSpec, state: Loadout, spec: LevelUpSpec) -> list[str]:
             return [w for w in state.weapons if not card.weapons or w in card.weapons]
 
 
-def _values_with_effect(
-    name: str, target: str, state: Loadout, cards: Mapping[str, CardSpec]
-) -> list[float]:
-    """Los valores de la tarjeta que cambian algo en `state`. Una de arma nueva siempre
-    tiene efecto, con el valor 0: llega aquí solo si el arma cabe."""
+def _outcomes(
+    name: str,
+    target: str,
+    state: Loadout,
+    cards: Mapping[str, CardSpec],
+    current: Mapping[str, WeaponSpec],
+) -> list[tuple[float, Loadout]]:
+    """Los valores de la tarjeta que cambian algo en `state`, cada uno con lo que el
+    jugador tendría. Una de arma nueva siempre tiene efecto, con el valor 0: llega aquí
+    solo si el arma cabe. `current` es cada arma de hoy, ya rearmada en su forma
+    canónica, para comparar con ella."""
     change = cards[name].change
     match change:
         case NewWeaponChange():
-            return [0.0]
+            return [(0.0, apply(Offer(name, target, 0.0), state, cards))]
         case PlayerChange():
-            return [
-                value
+            players = [
+                (value, _improve_player(Offer(name, target, value), state, change))
                 for value in change.values
-                if _improve_player(Offer(name, target, value), state, change) != state
             ]
+            return [(value, after) for value, after in players if after != state]
     taken = state.taken[target]
-    if not _allowed(change, taken, cards, state.weapons[target]):
+    now = current[target]
+    if not _allowed(change, taken, cards, now):
         return []
     mirrors = isinstance(change, AddChange) and any(
         isinstance(e, MirrorCopy) for e in change.elements
     )
-    if mirrors and not has_normal_part(state.weapons[target]):
+    if mirrors and not has_normal_part(now):
         # N5: sin nada que se aparte de `û`, la copia reflejada coincide.
         return []
     values = change.values if not isinstance(change, OperatorChange) else (0.0,)
-    current = state.weapons[target]
-    return [
-        value
-        for value in values
-        if build(state.base, (*taken, Offer(name, target, value)), cards) != current
-    ]
+    outcomes = []
+    for value in values:
+        offer = Offer(name, target, value)
+        weapon = build(state.base, (*taken, offer), cards)
+        # Un `add` que acorta una lista anula lo que había, como dos curvas opuestas:
+        # no agrega nada que se vea.
+        if weapon == now or (isinstance(change, AddChange) and _shrinks(now, weapon)):
+            continue
+        after = replace(
+            state,
+            weapons=state.weapons | {target: weapon},
+            taken=state.taken | {target: (*taken, offer)},
+        )
+        outcomes.append((value, after))
+    return outcomes
+
+
+def _shrinks(before: WeaponSpec, after: WeaponSpec) -> bool:
+    """Si alguna lista del arma tiene menos elementos en `after` que en `before`."""
+    return any(
+        len(_get_path(after, where)) < len(_get_path(before, where)) for where in LISTS
+    )
 
 
 STACKABLE = ("advance", "harmonic")

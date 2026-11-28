@@ -66,7 +66,8 @@ class Enemy:
         self.previous_angle = 0.0
         """Su orientación antes del último `step`. La usa `hit_by`, como `previous`."""
         self.omega = spec.spin
-        """Su velocidad angular `ω`, en rad/s. Parte en `spec.spin` y no cambia."""
+        """Su velocidad angular `ω`, en rad/s. Parte en `spec.spin`. Un empujón de lado
+        la cambia (P7), y el roce la devuelve a `spec.spin` (`step`)."""
         self.offset = Vector2()
         """Dónde queda el centro de la figura visto desde `position`, en el marco del
         enemigo. Parte en 0. Si gira y pierde una línea, `position` pasa a su nuevo
@@ -292,12 +293,15 @@ class Enemy:
         if inertia > 0:
             self.omega += (point - self.position).cross(impulse) / inertia
 
-    def line_normal(self, k: int) -> Vector2:
+    def line_normal(self, k: int, point: Vector2 | None = None) -> Vector2:
         """La normal de la línea `k` en el plano, de largo 1 y hacia afuera: desde el
         centro de la figura hacia la línea. La usan el rebote y la refracción (P4 y
-        P6). En el círculo, la línea es su borde y no tiene una sola normal: da la que
-        sale del centro hacia `+x` del enemigo."""
+        P6). En el círculo, la línea es su borde y no tiene una sola normal: es la que
+        sale del centro hacia `point`, el golpe. Sin golpe, o con el golpe en el centro,
+        la que mira hacia `+x` del enemigo."""
         if isinstance(self.spec.shape, CircleShape):
+            if point is not None and point.distance_squared_to(self.position) > 0:
+                return (point - self.position).normalize()
             return rotate(Vector2(1, 0), self.angle)
         a, b = self.figure[k]
         a, b = a + self.offset, b + self.offset
@@ -359,7 +363,9 @@ class Enemy:
         `v ← v + a·dt`, acotada a `speed` (por el peligro, en el infinito), y
         `p ← p + v·dt`. Es estable con roce, y el tope hace que nadie avance más de
         `speed·dt` por paso, aunque una fuerza sea enorme.
-        El giro avanza igual: `θ ← θ + ω·dt`.
+        El giro avanza igual: `θ ← θ + ω·dt`. El giro de más que dio un empujón (P7) se
+        frena con el mismo roce: `ω ← ω + (spin − ω)·γ·dt`. Sin empujones, `ω = spin` y
+        no cambia (ADR 0027).
 
         Si una acción fija la velocidad, como la embestida, `v` es esa, sin tope. Si fija
         el giro, como el triángulo que te mira, `ω` es ese en este paso.
@@ -373,6 +379,9 @@ class Enemy:
             return
         turn = next((a.omega for a in self.actions if a.omega is not None), self.omega)
         self.angle += turn * STEP
+        self.omega += (self.spec.spin - self.omega) * min(
+            1.0, self.spec.friction * STEP
+        )
         imposed = next(
             (a.velocity for a in self.actions if a.velocity is not None), None
         )

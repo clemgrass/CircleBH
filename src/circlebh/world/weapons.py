@@ -186,7 +186,7 @@ class ProjectileWeapon(Weapon):
             return None
         t, _, enemy, k = best
         point = bullet.previous.lerp(bullet.position, t)
-        return Strike(enemy, k, point, enemy.line_normal(k))
+        return Strike(enemy, k, point, enemy.line_normal(k, point))
 
     def _fire(self, context: WeaponContext) -> bool:
         """Dispara desde su origen (`shot_origin`), hacia donde diga su `aim`

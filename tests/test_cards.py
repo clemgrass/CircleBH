@@ -20,6 +20,7 @@ from circlebh.balance import (
     AdvanceTerm,
     Balance,
     BounceHit,
+    BurstEnd,
     CardSpec,
     CooldownCadence,
     EnemyAnchor,
@@ -32,6 +33,7 @@ from circlebh.balance import (
     PierceHit,
     PlayerChange,
     PushHit,
+    RhythmCadence,
     RotatedSpread,
     SetChange,
     SetValue,
@@ -54,6 +56,7 @@ from circlebh.world.enemy import Enemy
 from circlebh.world.events import CardChosen, Shot
 from circlebh.world.experience import Orb, level_cost
 from circlebh.world.game import World
+from circlebh.world.terms import offset_at
 from circlebh.world.weapons import ProjectileWeapon
 
 PUNTO = BALANCE.weapon
@@ -230,11 +233,43 @@ def test_derivar_e_integrar_reales_dejan_el_arma_igual() -> None:
         assert tomar(equipo("f1"), BALANCE.cards, *ofertas).weapons["f1"] == PUNTO
 
 
-def test_dos_terminos_iguales_quedan_dos() -> None:
+def test_dos_armonicos_iguales_quedan_dos() -> None:
     # Foco 1: una tarjeta tomada dos veces suma dos elementos iguales.
+    onda = {"onda": agregar(HarmonicTerm("harmonic", "normal", 30.0, 8.0, 0.0))}
+    nuevo = tomar(equipo("a"), onda, *[Offer("onda", "a", 0.0)] * 2)
+    ondas = [t for t in nuevo.weapons["a"].path if t.kind == "harmonic"]
+    assert len(ondas) == 2
+
+
+def test_dos_avances_del_mismo_eje_se_suman_en_uno() -> None:
+    # Dos curvas son una curva del doble: el orden canónico suma los avances por eje.
     nuevo = tomar(equipo("a"), CATALOGO_DE_PRUEBA, *[Offer("curva", "a", 0.0)] * 2)
     curvas = [t for t in nuevo.weapons["a"].path if t.axis == "normal"]
-    assert len(curvas) == 2
+    assert curvas == [avance("normal", 0.0, 0.0, 80.0)]
+
+
+def test_dos_curvas_que_se_anulan_no_se_ofrecen() -> None:
+    # Negativo: con una curva de 60, la de −60 la anularía; no se ofrece ese valor.
+    curva = agregar(
+        avance("normal", 0.0, 0.0, 60.0), field="coefficients[2]", values=(60.0, -60.0)
+    )
+    cartas = {"curva": curva}
+    con_curva = apply(Offer("curva", "a", 60.0), equipo("a"), cartas)
+    valores = {
+        oferta.value
+        for semilla in range(30)
+        for oferta in deal(con_curva, cartas, MANO, set(), random.Random(semilla))
+    }
+    assert valores == {60.0}
+
+
+def test_el_rizo_parte_en_cero_con_perillas_y_operadores() -> None:
+    # La constante del rizo no la escalan las perillas de avance ni los operadores, y
+    # la de amplitud escala las tres partes juntas.
+    for otras in (["point_speed"], ["wave_wider"], ["derive"], ["integrate"]):
+        ofertas = [Offer("loop", "f1", 14.0)] + [Offer(n, "f1", 1.25) for n in otras]
+        arma = tomar(equipo("f1"), BALANCE.cards, *ofertas).weapons["f1"]
+        assert offset_at(arma, 0.0).y == pytest.approx(0.0, abs=1e-9), otras
 
 
 def test_perilla_cambia_todos_los_de_su_kind() -> None:
@@ -605,6 +640,26 @@ def test_avance_y_armonico_se_suman() -> None:
     cartas = {"onda": agregar(HarmonicTerm("harmonic", "normal", 30.0, 8.0, 0.0))}
     elegida = apply(Offer("onda", "a", 0.0), equipo("a"), cartas)
     assert available(elegida, cartas, MANO, set()) == [("onda", "a")]
+
+
+@pytest.mark.parametrize(
+    "plantilla",
+    [
+        SplitHit(kind="split", count=0, depth=1),
+        BurstEnd(kind="burst", count=0),
+        RotatedSpread(kind="rotated", count=0),
+        RhythmCadence(kind="rhythm", hits=0),
+    ],
+)
+def test_rechaza_una_plantilla_con_cuenta_cero(plantilla: object) -> None:
+    # Negativo: una división, un estallido o un reparto de 0 no se puede armar.
+    mala = (
+        agregar(plantilla)  # type: ignore[arg-type]
+        if isinstance(plantilla, SplitHit)
+        else poner(plantilla)  # type: ignore[arg-type]
+    )
+    with pytest.raises(ValueError, match=r"cards\.mala\.change"):
+        check_cards(replace(BALANCE, cards={"mala": mala}))
 
 
 def test_rechaza_set_del_ancla_en_el_enemigo() -> None:
