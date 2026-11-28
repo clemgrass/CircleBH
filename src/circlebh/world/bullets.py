@@ -13,6 +13,7 @@ from pygame.math import Vector2
 from circlebh.balance import (
     BirthAnchor,
     ChargeTerm,
+    PierceHit,
     PursuitTerm,
     VanishEnd,
     WeaponSpec,
@@ -128,6 +129,19 @@ class Bullet:
         return self.position.distance_to(self.center + self._drift)
 
     @property
+    def drift(self) -> Vector2:
+        """Cuánto se movió su ancla desde que nació (`follow` o la órbita)."""
+        return Vector2(self._drift)
+
+    def skips(self, enemy: Enemy) -> bool:
+        """Si no le pega a `enemy`: ya lo golpeó y atraviesa (P1), o es la hija de un
+        salto (P5), que va directo a su vecino."""
+        pierces = any(isinstance(reaction, PierceHit) for reaction in self.spec.hit)
+        return (pierces or self.skips_struck) and any(
+            enemy is other for other in self.struck
+        )
+
+    @property
     def drops_trail(self) -> bool:
         """Si en este paso deja un punto del rastro: cada `trail.gap` segundos de vida
         (T6). Sin rastro, nunca."""
@@ -205,6 +219,8 @@ class GuidedBullet(Bullet):
         self._heading = math.atan2(direction.y, direction.x)
         self._position = self._place()
         self._previous = Vector2(self._position)
+        self._traveled = 0.0
+        """El largo del camino que recorrió."""
 
     def _place(self) -> Vector2:
         """Dónde está: el punto guía más los demás términos, girados al rumbo."""
@@ -221,6 +237,13 @@ class GuidedBullet(Bullet):
     def previous(self) -> Vector2:
         return Vector2(self._previous)
 
+    @property
+    def distance(self) -> float:
+        """El largo del camino que recorrió, no la distancia a donde nació: una bala
+        que persigue puede dar vueltas en torno a su enemigo sin alejarse, y así igual
+        llega a su alcance y termina."""
+        return self._traveled
+
     def step(
         self, anchor: Vector2 | None = None, context: WeaponContext | None = None
     ) -> None:
@@ -234,13 +257,15 @@ class GuidedBullet(Bullet):
         side = -1 if self.mirrored else 1
         turn = side * turning(self.spec) * STEP
         if context is not None:
-            turn += self._pursue(context) + side * self._feel(context, speed)
+            # La carga es una fuerza del plano: la copia reflejada la siente igual.
+            turn += self._pursue(context) + self._feel(context, speed)
         self._heading += turn
         self._guide += (
             Vector2(math.cos(self._heading), math.sin(self._heading)) * advance
         )
         self._previous = self._position
         self._position = self._place()
+        self._traveled += self._position.distance_to(self._previous)
 
     def _pursue(self, context: WeaponContext) -> float:
         """Cuánto gira hacia su enemigo en este paso: el ángulo que le falta, acotado
@@ -250,11 +275,15 @@ class GuidedBullet(Bullet):
         )
         if limit == 0:
             return 0.0
-        if self.target is None or not self.target.alive:
-            self.target = ranked_target(self._guide, context.enemies, 0)
-        if self.target is None:
+        target = self.target
+        if target is None or not target.alive or self.skips(target):
+            # No persigue a uno al que no puede pegarle: busca el más cercano que sí.
+            reachable = [e for e in context.enemies if not self.skips(e)]
+            target = ranked_target(self._guide, reachable, 0)
+            self.target = target
+        if target is None:
             return 0.0
-        to_target = self.target.position - self._guide
+        to_target = target.position - self._guide
         wanted = math.atan2(to_target.y, to_target.x)
         missing = math.remainder(wanted - self._heading, math.tau)
         return max(-limit, min(limit, missing))

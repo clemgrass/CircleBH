@@ -222,6 +222,14 @@ def test_derivar_e_integrar_se_cancelan(base: WeaponSpec) -> None:
         assert tomar(estado, CATALOGO_DE_PRUEBA, *ofertas).weapons["a"] == base
 
 
+def test_derivar_e_integrar_reales_dejan_el_arma_igual() -> None:
+    # Con las tarjetas del balance: `derive` trae una duración, pero si se cancela con
+    # `integrate` no queda mina, y el arma vuelve a ser la base.
+    for orden in (["derive", "integrate"], ["integrate", "derive"]):
+        ofertas = [Offer(nombre, "f1", 0.0) for nombre in orden]
+        assert tomar(equipo("f1"), BALANCE.cards, *ofertas).weapons["f1"] == PUNTO
+
+
 def test_dos_terminos_iguales_quedan_dos() -> None:
     # Foco 1: una tarjeta tomada dos veces suma dos elementos iguales.
     nuevo = tomar(equipo("a"), CATALOGO_DE_PRUEBA, *[Offer("curva", "a", 0.0)] * 2)

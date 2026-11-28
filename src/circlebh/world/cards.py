@@ -149,10 +149,13 @@ def build(
         for change, value in knobs:
             if change.op == op:
                 spec = _change_path(spec, change.field.split("."), op, value)
+    # La duración de un operador cuenta solo si queda una derivada neta: si `d/dt` e
+    # `∫dt` se cancelan, no hay mina que necesite durar.
     lifetimes = [
         c.lifetime
         for c, _ in changes
-        if isinstance(c, AddChange | SetChange | OperatorChange)
+        if isinstance(c, AddChange | SetChange)
+        or (isinstance(c, OperatorChange) and net < 0)
     ]
     if spec.lifetime == 0 and lifetimes and max(lifetimes) > 0:
         spec = replace(spec, lifetime=max(lifetimes))

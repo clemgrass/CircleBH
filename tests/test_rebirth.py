@@ -15,11 +15,14 @@ from circlebh.balance import (
     BounceHit,
     BurstEnd,
     ChainHit,
+    ChargeTerm,
     DragTerm,
     EndSpec,
+    FollowAnchor,
     HitSpec,
     OrbitHit,
     PierceHit,
+    PursuitTerm,
     PushHit,
     RefractHit,
     ReturnEnd,
@@ -27,7 +30,7 @@ from circlebh.balance import (
     WeaponSpec,
     WrapEnd,
 )
-from circlebh.world.bullets import Bullet
+from circlebh.world.bullets import Bullet, GuidedBullet
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import Hit
@@ -584,6 +587,95 @@ def test_wrap_gastado_desaparece() -> None:
     vuelta = con_final(WrapEnd(kind="wrap", count=0))
     weapon = con_una_bala(vuelta, Vector2(), Vector2(1, 0))
     correr(weapon, [], 140)
+    assert weapon.bullets == []
+
+
+# --- Lo que encontró la revisión final ---
+
+
+def duradero(x: float, y: float) -> Enemy:
+    """Un hexágono que no muere: cada línea quitada vuelve en el mismo paso."""
+    hexagono = enemigo(x, y)
+    original = hexagono.remove_edge
+
+    def quitar(k: int) -> None:
+        original(k)
+        hexagono.restore_edge(k, 0)
+
+    hexagono.remove_edge = quitar  # type: ignore[method-assign]
+    return hexagono
+
+
+def test_una_bala_que_persigue_siempre_termina() -> None:
+    # Con un objetivo dentro de su círculo de giro, daba vueltas para siempre: la
+    # distancia a donde nació nunca llegaba al alcance. Mide su alcance por el camino.
+    persigue = con_reacciones()
+    persigue = replace(persigue, path=(*persigue.path, PursuitTerm("pursuit", 2.0)))
+    bala = GuidedBullet(Vector2(), Vector2(1, 0), persigue, target=enemigo(0, 80))
+    for _ in range(60 * 10):
+        bala.step(context=contexto([bala.target]))  # type: ignore[list-item]
+        if bala.expired:
+            return
+    pytest.fail("la bala que persigue no terminó en 10 s")
+
+
+def test_atravesar_y_perseguir_no_acumula_balas() -> None:
+    # Una que atraviesa no vuelve a perseguir a quien ya golpeó, y todas terminan.
+    spec = replace(
+        con_reacciones(PierceHit(kind="pierce", count=1)),
+        path=(*RECTA.path, PursuitTerm("pursuit", 3.0)),
+    )
+    jefe = duradero(300, 0)
+    weapon = ProjectileWeapon(spec, 0)
+    for _ in range(60 * 10):
+        weapon.update(contexto([jefe], Vector2()))
+    assert len(weapon.bullets) <= 6
+
+
+def test_salto_que_persigue_va_al_vecino() -> None:
+    spec = replace(salta(), path=(*RECTA.path, PursuitTerm("pursuit", 3.0)))
+    primero, vecino = enemigo(150, 0), enemigo(150, 110)
+    weapon = con_una_bala(spec, Vector2(), Vector2(1, 0))
+    golpes = correr(weapon, [primero, vecino], 90)
+    assert [g.enemy for g in golpes][:2] == [primero, vecino]
+
+
+def test_el_reflejo_de_una_carga_tambien_se_atrae() -> None:
+    # La carga es una fuerza del plano: la copia reflejada no la invierte.
+    cargado = replace(HEXAGONO, charge_per_line=1.0)
+    spec = replace(RECTA, path=(*RECTA.path, ChargeTerm("charge", -5.0)))
+    for mirrored in (False, True):
+        hexagono = Enemy(cargado, Vector2(150, 60))
+        bala = GuidedBullet(Vector2(), Vector2(1, 0), spec, mirrored=mirrored)
+        for _ in range(20):
+            bala.step(context=contexto([hexagono]))
+        assert bala.position.y > 1.0
+
+
+def test_reaparecer_con_ancla_en_ti_usa_tu_centro() -> None:
+    # Con `follow`, el círculo del alcance se corre contigo: reaparece al otro lado de
+    # donde estás, no de donde naciste.
+    spec = replace(
+        RECTA, anchor=FollowAnchor(kind="follow"), end=WrapEnd(kind="wrap", count=1)
+    )
+    weapon = ProjectileWeapon(spec, 0)
+    weapon.bullets.append(Bullet(Vector2(), Vector2(1, 0), spec, anchor=Vector2()))
+    weapon._since_last = -(10**6)
+    for paso in range(1, 141):
+        weapon.update(contexto([], Vector2(0, 2 * paso)))
+    [hija] = weapon.bullets
+    jugador = Vector2(0, 280)
+    assert hija.position.distance_to(jugador) == pytest.approx(700, abs=6)
+    assert hija.position.x < 0
+
+
+def test_la_vuelta_de_una_bala_quieta_termina() -> None:
+    # Una bala sin avance (dos derivadas) que vuelve no tiene a qué rapidez volver: no
+    # suelta una hija que nunca termina.
+    quieta = replace(RECTA, path=(), lifetime=1.0, end=ReturnEnd(kind="return"))
+    weapon = con_una_bala(quieta, Vector2(), Vector2(1, 0))
+    for _ in range(60 * 5):
+        weapon.update(contexto([], Vector2(300, 0)))
     assert weapon.bullets == []
 
 

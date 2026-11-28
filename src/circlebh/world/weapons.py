@@ -17,7 +17,6 @@ from circlebh.balance import (
     Balance,
     EnemyAnchor,
     FollowAnchor,
-    PierceHit,
     RankedAim,
     RhythmCadence,
     WeaponSpec,
@@ -91,11 +90,6 @@ def _home(bullet: Bullet, context: WeaponContext) -> bool:
         context.player_position,
         context.player_radius,
     )
-
-
-def _pierces(spec: WeaponSpec) -> bool:
-    """Si el arma atraviesa (P1)."""
-    return any(isinstance(reaction, PierceHit) for reaction in spec.hit)
 
 
 class ProjectileWeapon(Weapon):
@@ -178,14 +172,11 @@ class ProjectileWeapon(Weapon):
         que ya golpeó: así no cuenta dos veces la línea de salida (spec del catálogo).
         La hija de un salto tampoco: va directo a su vecino.
         """
-        skips = bullet.skips_struck or _pierces(bullet.spec)
-        skip = list(bullet.struck) if skips else []
-        if bullet.steps <= 1 and bullet.born_on is not None:
-            skip.append(bullet.born_on)
+        newborn = bullet.born_on if bullet.steps <= 1 else None
         best: tuple[float, int, Enemy, int] | None = None
         size = bullet.size
         for index, enemy in enumerate(enemies):
-            if any(enemy is other for other in skip):
+            if enemy is newborn or bullet.skips(enemy):
                 continue
             crossing = enemy.touched_by(bullet.previous, bullet.position, size)
             if crossing is not None and (best is None or crossing[0] < best[0]):

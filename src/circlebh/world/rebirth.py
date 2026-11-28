@@ -60,17 +60,19 @@ def child(
     context: WeaponContext,
     *,
     spec: WeaponSpec | None = None,
+    target: Enemy | None = None,
 ) -> Bullet:
     """Una hija de `bullet` que nace en `point` hacia `direction`, con `t = 0`, el mismo
     `spec` (o `spec`, si se da), la generación más uno, y lo que la madre ya pegó y
     gastó. No pega en su primer paso al enemigo donde nace (`born_on`), que es el último
-    que golpeó la madre."""
+    que golpeó la madre. Si persigue, persigue a `target`."""
     born = make_bullet(
         point,
         direction,
         spec or bullet.spec,
         mirrored=bullet.mirrored,
         anchor=context.player_position,
+        target=target,
     )
     born.generation = bullet.generation + 1
     born.struck = bullet.struck
@@ -115,7 +117,7 @@ def on_hit(
                     aim = aim_direction(
                         bullet.spec, strike.point, neighbor.position, neighbor.velocity
                     )
-                    jump = child(bullet, strike.point, aim, context)
+                    jump = child(bullet, strike.point, aim, context, target=neighbor)
                     jump.skips_struck = True
                     return False, [jump]
             case OrbitHit(count=count, omega=omega, seconds=seconds) if _use(
@@ -215,13 +217,16 @@ def on_end(bullet: Bullet, context: WeaponContext) -> list[Bullet]:
                 )
                 for j in range(max(1, m))
             ]
-        case ReturnEnd():
+        case ReturnEnd() if bullet.distance > 0:
+            # Una bala que no se movió no tiene a qué rapidez volver.
             return [_returner(bullet, context)]
         case WrapEnd(count=count) if _use(bullet, "wrap", count):
             # T5: el punto opuesto del círculo del alcance original, con el mismo `û`.
-            opposite = bullet.wrap_center * 2 - bullet.position
+            # Con un ancla que se mueve, el círculo se corre con ella.
+            center = bullet.wrap_center + bullet.drift
+            opposite = center * 2 - bullet.position
             wrapped = child(bullet, opposite, bullet.direction, context)
-            wrapped.wrap_center = Vector2(bullet.wrap_center)
+            wrapped.wrap_center = center
             wrapped.reach_scale = 2.0
             return [wrapped]
     return []
