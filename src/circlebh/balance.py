@@ -1215,9 +1215,6 @@ class CardSpec:
     change: CardChange
     """Lo que cambia."""
 
-    shape: bool
-    """Si cambia la clase de forma del arma. La mano favorece a estas."""
-
 
 @dataclass(frozen=True)
 class LevelUpSpec:
@@ -1787,7 +1784,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="path.advance.coefficients", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "point_cooldown": CardSpec(
             title="Disparar más seguido",
@@ -1797,7 +1793,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.cadence.seconds", op="mul", values=(0.8,)
             ),
-            shape=False,
         ),
         "spread_rotated": CardSpec(
             title="Repartir en la vuelta",
@@ -1811,7 +1806,6 @@ BALANCE = Balance(
                 values=(2.0, 3.0, 4.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "spread_sectors": CardSpec(
             title="Un disparo por sector",
@@ -1825,7 +1819,6 @@ BALANCE = Balance(
                 values=(3.0, 4.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "spread_fan": CardSpec(
             title="Abrir en abanico",
@@ -1839,7 +1832,6 @@ BALANCE = Balance(
                 values=(3.0, 5.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "copy_parallel": CardSpec(
             title="Disparar en paralelo",
@@ -1853,7 +1845,6 @@ BALANCE = Balance(
                 values=(12.0, 16.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "copy_mirror": CardSpec(
             title="Reflejar",
@@ -1867,7 +1858,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "aim_step": CardSpec(
             title="Girar cada disparo",
@@ -1881,7 +1871,6 @@ BALANCE = Balance(
                 values=(2.399963229728653, 2.5132741228718345, 2.356194490192345),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "aim_farthest": CardSpec(
             title="Apuntar al más lejano",
@@ -1895,7 +1884,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "aim_lines": CardSpec(
             title="Apuntar al más entero",
@@ -1909,7 +1897,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "aim_threat": CardSpec(
             title="Apuntar al más peligroso",
@@ -1923,7 +1910,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "aim_centroid": CardSpec(
             title="Apuntar al medio del grupo",
@@ -1937,7 +1923,6 @@ BALANCE = Balance(
                 values=(200.0, 300.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "cadence_moving": CardSpec(
             title="Disparar al moverte",
@@ -1951,7 +1936,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "cadence_still": CardSpec(
             title="Disparar quieto",
@@ -1965,7 +1949,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "cadence_rhythm": CardSpec(
             title="Disparar al ritmo",
@@ -1979,7 +1962,6 @@ BALANCE = Balance(
                 values=(4.0, 5.0, 7.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "origin_last_hit": CardSpec(
             title="Nacer en el último golpe",
@@ -1993,7 +1975,6 @@ BALANCE = Balance(
                 values=(0.8, 1.2),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "rotated_more": CardSpec(
             title="Una copia más",
@@ -2003,7 +1984,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.spread.rotated.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "sectors_more": CardSpec(
             title="Un sector más",
@@ -2013,7 +1993,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.spread.sectors.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "fan_more": CardSpec(
             title="Un punto más en el abanico",
@@ -2023,7 +2002,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.spread.fan.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "fan_wider": CardSpec(
             title="Abrir más el abanico",
@@ -2033,7 +2011,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.spread.fan.width", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "parallel_wider": CardSpec(
             title="Separar los rieles",
@@ -2046,7 +2023,6 @@ BALANCE = Balance(
                 op="mul",
                 values=(1.25,),
             ),
-            shape=False,
         ),
         "centroid_wider": CardSpec(
             title="Mirar más lejos",
@@ -2056,7 +2032,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.aim.centroid.radius", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "rhythm_more": CardSpec(
             title="Un golpe más en el compás",
@@ -2066,7 +2041,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.cadence.rhythm.hits", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "wave_normal": CardSpec(
             title="Ondular",
@@ -2084,7 +2058,6 @@ BALANCE = Balance(
                 values=(8.0, 12.0, 16.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "wave_along": CardSpec(
             title="Avanzar a tirones",
@@ -2102,7 +2075,6 @@ BALANCE = Balance(
                 values=(8.0, 12.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "spin": CardSpec(
             title="Girar",
@@ -2116,7 +2088,6 @@ BALANCE = Balance(
                 values=(2.0, 3.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "derive": CardSpec(
             title="Derivar",
@@ -2124,7 +2095,6 @@ BALANCE = Balance(
             family="operator",
             weapons=(),
             change=OperatorChange(kind="operator", operator="derive", lifetime=3.0),
-            shape=True,
         ),
         "integrate": CardSpec(
             title="Integrar",
@@ -2132,7 +2102,6 @@ BALANCE = Balance(
             family="operator",
             weapons=(),
             change=OperatorChange(kind="operator", operator="integrate", lifetime=0.0),
-            shape=True,
         ),
         "anchor_follow": CardSpec(
             title="Anclar a ti",
@@ -2146,7 +2115,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "boomerang": CardSpec(
             title="Ir y volver",
@@ -2164,7 +2132,6 @@ BALANCE = Balance(
                 values=(-60.0, -90.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "loop": CardSpec(
             title="Hacer rulos",
@@ -2194,7 +2161,6 @@ BALANCE = Balance(
                 values=(14.0, 20.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "curve": CardSpec(
             title="Curvar",
@@ -2212,7 +2178,6 @@ BALANCE = Balance(
                 values=(60.0, -60.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "pursuit": CardSpec(
             title="Perseguir",
@@ -2226,7 +2191,6 @@ BALANCE = Balance(
                 values=(2.0, 3.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "charge": CardSpec(
             title="Cargar el punto",
@@ -2240,7 +2204,6 @@ BALANCE = Balance(
                 values=(-3.0, -5.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "drag": CardSpec(
             title="Frenar",
@@ -2254,7 +2217,6 @@ BALANCE = Balance(
                 values=(0.5, 0.8),
                 lifetime=3.0,
             ),
-            shape=True,
         ),
         "wave_wider": CardSpec(
             title="Ondular más ancho",
@@ -2264,7 +2226,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="path.harmonic.amplitude", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "spin_faster": CardSpec(
             title="Girar más rápido",
@@ -2274,7 +2235,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="path.spin.omega", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "pursuit_sharper": CardSpec(
             title="Perseguir más cerrado",
@@ -2284,7 +2244,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="path.pursuit.turn", op="mul", values=(1.5,)
             ),
-            shape=False,
         ),
         "charge_stronger": CardSpec(
             title="Cargar más el punto",
@@ -2294,7 +2253,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="path.charge.charge", op="mul", values=(1.5,)
             ),
-            shape=False,
         ),
         "grow": CardSpec(
             title="Crecer al viajar",
@@ -2304,7 +2262,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="payload.growth", op="add", values=(6.0, 10.0)
             ),
-            shape=False,
         ),
         "trail": CardSpec(
             title="Dejar un rastro",
@@ -2314,7 +2271,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="trail.gap", op="set", values=(0.15, 0.25)
             ),
-            shape=True,
         ),
         "trail_denser": CardSpec(
             title="Rastro más denso",
@@ -2322,7 +2278,6 @@ BALANCE = Balance(
             family="knob",
             weapons=(),
             change=KnobChange(kind="knob", field="trail.gap", op="mul", values=(0.8,)),
-            shape=False,
         ),
         "trail_longer": CardSpec(
             title="Rastro más largo",
@@ -2332,7 +2287,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="trail.lifetime", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "reach_longer": CardSpec(
             title="Llegar más lejos",
@@ -2340,7 +2294,6 @@ BALANCE = Balance(
             family="knob",
             weapons=(),
             change=KnobChange(kind="knob", field="reach", op="mul", values=(1.25,)),
-            shape=False,
         ),
         "push": CardSpec(
             title="Empujar",
@@ -2354,7 +2307,6 @@ BALANCE = Balance(
                 values=(0.5, 1.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "pierce": CardSpec(
             title="Atravesar",
@@ -2368,7 +2320,6 @@ BALANCE = Balance(
                 values=(1.0, 2.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "bounce": CardSpec(
             title="Rebotar",
@@ -2382,7 +2333,6 @@ BALANCE = Balance(
                 values=(1.0, 2.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "refract": CardSpec(
             title="Refractarse",
@@ -2396,7 +2346,6 @@ BALANCE = Balance(
                 values=(1.3, 0.8),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "chain": CardSpec(
             title="Saltar al vecino",
@@ -2410,7 +2359,6 @@ BALANCE = Balance(
                 values=(2.0, 3.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "orbit": CardSpec(
             title="Orbitar",
@@ -2424,7 +2372,6 @@ BALANCE = Balance(
                 values=(2.0, 3.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "split": CardSpec(
             title="Dividirse al pegar",
@@ -2438,7 +2385,6 @@ BALANCE = Balance(
                 values=(2.0, 3.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "lines_more": CardSpec(
             title="Quitar una línea más",
@@ -2448,7 +2394,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="payload.lines", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "push_harder": CardSpec(
             title="Empujar más fuerte",
@@ -2458,7 +2403,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.push.strength", op="mul", values=(1.5,)
             ),
-            shape=False,
         ),
         "pierce_more": CardSpec(
             title="Atravesar uno más",
@@ -2468,7 +2412,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.pierce.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "bounce_more": CardSpec(
             title="Un rebote más",
@@ -2478,7 +2421,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.bounce.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "refract_more": CardSpec(
             title="Una refracción más",
@@ -2488,7 +2430,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.refract.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "chain_more": CardSpec(
             title="Un salto más",
@@ -2498,7 +2439,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.chain.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "chain_wider": CardSpec(
             title="Saltar más lejos",
@@ -2508,7 +2448,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.chain.radius", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "orbit_longer": CardSpec(
             title="Orbitar más rato",
@@ -2518,7 +2457,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.orbit.seconds", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "split_more": CardSpec(
             title="Una hija más",
@@ -2528,7 +2466,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.split.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "split_deeper": CardSpec(
             title="Las hijas también se dividen",
@@ -2538,7 +2475,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="hit.split.depth", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "end_burst": CardSpec(
             title="Estallar al final",
@@ -2552,7 +2488,6 @@ BALANCE = Balance(
                 values=(3.0, 5.0),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "end_return": CardSpec(
             title="Volver a ti",
@@ -2566,7 +2501,6 @@ BALANCE = Balance(
                 values=(0.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "end_wrap": CardSpec(
             title="Reaparecer por el otro lado",
@@ -2580,7 +2514,6 @@ BALANCE = Balance(
                 values=(1.0,),
                 lifetime=0.0,
             ),
-            shape=True,
         ),
         "burst_more": CardSpec(
             title="Un punto más al estallar",
@@ -2590,7 +2523,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="end.burst.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "wrap_more": CardSpec(
             title="Una vuelta más",
@@ -2600,7 +2532,6 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="end.wrap.count", op="add", values=(1.0,)
             ),
-            shape=False,
         ),
         "player_speed": CardSpec(
             title="Moverte más rápido",
@@ -2608,7 +2539,6 @@ BALANCE = Balance(
             family="player",
             weapons=(),
             change=PlayerChange(kind="player", field="speed", op="mul", values=(1.1,)),
-            shape=False,
         ),
         "player_radius": CardSpec(
             title="Achicar tu círculo",
@@ -2616,7 +2546,6 @@ BALANCE = Balance(
             family="player",
             weapons=(),
             change=PlayerChange(kind="player", field="radius", op="mul", values=(0.9,)),
-            shape=False,
         ),
         "player_charge": CardSpec(
             title="Cargarte más",
@@ -2626,7 +2555,6 @@ BALANCE = Balance(
             change=PlayerChange(
                 kind="player", field="charge", op="mul", values=(1.25,)
             ),
-            shape=False,
         ),
         "new_weapon": CardSpec(
             title="Sumar otro punto",
@@ -2634,7 +2562,6 @@ BALANCE = Balance(
             family="weapon",
             weapons=(),
             change=NewWeaponChange(kind="weapon"),
-            shape=True,
         ),
     },
 )

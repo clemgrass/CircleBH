@@ -18,6 +18,7 @@ from dataclasses import dataclass, replace
 
 from circlebh.balance import (
     AddChange,
+    AdvanceTerm,
     AimSpec,
     AnchorSpec,
     Balance,
@@ -26,6 +27,7 @@ from circlebh.balance import (
     CopySpec,
     EndSpec,
     EnemyAnchor,
+    HarmonicTerm,
     HitSpec,
     KnobChange,
     LevelUpSpec,
@@ -249,6 +251,64 @@ def _set_path[T](obj: T, path: str, value: object) -> T:
     return replace(obj, **{name: new})  # type: ignore[type-var]
 
 
+# --- La clase de forma (#106) ---
+
+
+def shape_class(spec: WeaponSpec) -> tuple[object, ...]:
+    """La clase de forma de un arma: lo que cambia cómo se ve y no solo cuánto.
+
+    Entran el `kind` de cada valor único, el `count` del reparto, los `kind` de las
+    copias, cada término del camino con su eje, el grado de cada avance y la `k` de cada
+    armónico, el `kind` del ancla, de cada reacción y del final, y si deja rastro.
+    Quedan fuera los números que solo escalan: rapidez, amplitud, `Ω`, cooldown, tamaño,
+    alcance, duración y los `count` de las reacciones (spec del catálogo de mejoras).
+    """
+    birth = spec.birth
+    spread = birth.spread
+    path = tuple(sorted(_term_shape(term) for term in spec.path))
+    return (
+        birth.aim.kind,
+        birth.cadence.kind,
+        birth.origin.kind,
+        (spread.kind, getattr(spread, "count", 1)),
+        tuple(sorted(copy.kind for copy in birth.copies)),
+        path,
+        spec.anchor.kind,
+        tuple(reaction.kind for reaction in spec.hit),
+        spec.end.kind,
+        spec.trail.gap > 0,
+    )
+
+
+def _term_shape(term: PathTerm) -> tuple[str, str, float]:
+    """Lo que un término aporta a la forma: su `kind`, su eje y su grado o su `k`."""
+    match term:
+        case AdvanceTerm(axis=axis, coefficients=coefficients):
+            degree = max((i for i, c in enumerate(coefficients) if c), default=-1)
+            return ("advance", axis, float(degree))
+        case HarmonicTerm(axis=axis, k=k):
+            return ("harmonic", axis, k)
+    return (term.kind, "", 0.0)
+
+
+def loadout_shape(state: Loadout) -> tuple[tuple[object, ...], ...]:
+    """La clase de forma de lo que tienes: la de cada arma, en orden. Sumar un arma
+    también la cambia."""
+    return tuple(shape_class(spec) for spec in state.weapons.values())
+
+
+def _changes_shape(
+    pair: tuple[str, str], state: Loadout, cards: Mapping[str, CardSpec]
+) -> bool:
+    """Si alguno de los valores con efecto del par cambia la clase de forma."""
+    name, target = pair
+    before = loadout_shape(state)
+    return any(
+        loadout_shape(apply(Offer(name, target, value), state, cards)) != before
+        for value in _values_with_effect(name, target, state, cards)
+    )
+
+
 # --- Lo que se ofrece ---
 
 
@@ -286,7 +346,7 @@ def deal(
     lista que tienen efecto.
     """
     pairs = available(state, cards, spec, banished)
-    shaped = [pair for pair in pairs if cards[pair[0]].shape]
+    shaped = [pair for pair in pairs if _changes_shape(pair, state, cards)]
     hand: list[tuple[str, str]] = []
     if shaped:
         hand.append(rng.choice(shaped))

@@ -40,7 +40,15 @@ from circlebh.balance import (
     WeaponSpec,
 )
 from circlebh.pilot import choose_at_random, pilot_intent
-from circlebh.world.cards import Loadout, Offer, apply, available, check_cards, deal
+from circlebh.world.cards import (
+    Loadout,
+    Offer,
+    apply,
+    available,
+    check_cards,
+    deal,
+    loadout_shape,
+)
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import CardChosen, Shot
@@ -57,18 +65,11 @@ def perilla(
     op: str = "mul",
     values: tuple[float, ...] = (2.0,),
     weapons: tuple[str, ...] = (),
-    *,
-    shape: bool = False,
 ) -> CardSpec:
     """Una tarjeta de perilla de ejemplo."""
     change = KnobChange(kind="knob", field=field, op=op, values=values)  # type: ignore[arg-type]
     return CardSpec(
-        title=field,
-        symbol=field,
-        family="knob",
-        weapons=weapons,
-        change=change,
-        shape=shape,
+        title=field, symbol=field, family="knob", weapons=weapons, change=change
     )
 
 
@@ -81,7 +82,6 @@ def del_jugador(field: str, values: tuple[float, ...] = (2.0,)) -> CardSpec:
         family="player",
         weapons=(),
         change=change,
-        shape=False,
     )
 
 
@@ -93,7 +93,6 @@ def arma_nueva() -> CardSpec:
         family="weapon",
         weapons=(),
         change=NewWeaponChange(kind="weapon"),
-        shape=True,
     )
 
 
@@ -104,9 +103,7 @@ def agregar(
     change = AddChange(
         kind="add", elements=elementos, field=field, values=values, lifetime=0.0
     )
-    return CardSpec(
-        title="suma", symbol="+", family="term", weapons=(), change=change, shape=True
-    )
+    return CardSpec(title="suma", symbol="+", family="term", weapons=(), change=change)
 
 
 def poner(
@@ -116,9 +113,7 @@ def poner(
     change = SetChange(
         kind="set", value=valor, field=field, values=values, lifetime=0.0
     )
-    return CardSpec(
-        title="regla", symbol="=", family="rule", weapons=(), change=change, shape=True
-    )
+    return CardSpec(title="regla", symbol="=", family="rule", weapons=(), change=change)
 
 
 def operador(cual: str) -> CardSpec:
@@ -130,7 +125,6 @@ def operador(cual: str) -> CardSpec:
         family="operator",
         weapons=(),
         change=change,
-        shape=True,
     )
 
 
@@ -460,10 +454,80 @@ def test_misma_semilla_misma_mano(seed: int) -> None:
 
 @given(seed=st.integers(min_value=0, max_value=10**6))
 def test_mano_favorece_las_formas(seed: int) -> None:
-    # Con una sola tarjeta de forma entre seis, siempre sale.
-    cartas = CINCO | {"forma": perilla("reach", op="add", shape=True)}
+    # Con una sola tarjeta de forma entre seis, siempre sale. Es de forma porque cambia
+    # la clase de forma: suma un giro.
+    cartas = CINCO | {"forma": agregar(SpinTerm(kind="spin", omega=2.0))}
     mano = deal(equipo("a"), cartas, MANO, set(), random.Random(seed))
     assert "forma" in {oferta.card for oferta in mano}
+
+
+# --- La clase de forma (#106) ---
+
+
+def cambia_la_forma(nombre: str, valor: float = 0.0, arma: str = "f1") -> bool:
+    """Si la tarjeta `nombre` del balance cambia la clase de forma del punto."""
+    antes = equipo("f1")
+    despues = apply(Offer(nombre, arma, valor), antes, BALANCE.cards)
+    return loadout_shape(despues) != loadout_shape(antes)
+
+
+@pytest.mark.parametrize(
+    ("nombre", "valor", "de_forma"),
+    [
+        ("wave_normal", 8.0, True),
+        ("spin", 2.0, True),
+        ("spread_rotated", 3.0, True),
+        ("aim_step", 2.399963229728653, True),
+        ("pierce", 1.0, True),
+        ("end_burst", 3.0, True),
+        ("trail", 0.15, True),
+        ("point_speed", 1.25, False),
+        ("point_cooldown", 0.8, False),
+        ("reach_longer", 1.25, False),
+        ("grow", 6.0, False),
+    ],
+)
+def test_es_de_forma_si_cambia_la_clase(
+    nombre: str, valor: float, de_forma: bool
+) -> None:
+    assert cambia_la_forma(nombre, valor) is de_forma
+
+
+def test_perilla_de_amplitud_no_es_de_forma() -> None:
+    # Negativo: la amplitud solo escala la onda.
+    onda = apply(Offer("wave_normal", "f1", 8.0), equipo("f1"), BALANCE.cards)
+    mas_ancha = apply(Offer("wave_wider", "f1", 1.25), onda, BALANCE.cards)
+    assert loadout_shape(mas_ancha) == loadout_shape(onda)
+
+
+def test_arma_nueva_es_de_forma() -> None:
+    # Borde: no cambia ningún arma, pero cambia lo que tienes.
+    assert cambia_la_forma("new_weapon", 0.0, arma="f2")
+
+
+@given(seed=st.integers(min_value=0, max_value=10**6))
+def test_misma_semilla_mismos_valores_de_tarjeta(seed: int) -> None:
+    # #106: con el balance real, la misma semilla da las mismas tarjetas y valores.
+    una = deal(equipo("f1"), BALANCE.cards, MANO, set(), random.Random(seed))
+    otra = deal(equipo("f1"), BALANCE.cards, MANO, set(), random.Random(seed))
+    assert una == otra
+
+
+@given(seed=st.integers(min_value=0, max_value=10**6))
+def test_mano_trae_una_de_forma_si_hay(seed: int) -> None:
+    estado = equipo("f1")
+    mano = deal(estado, BALANCE.cards, MANO, set(), random.Random(seed))
+    assert any(
+        loadout_shape(apply(oferta, estado, BALANCE.cards)) != loadout_shape(estado)
+        for oferta in mano
+    )
+
+
+def test_mano_sin_tarjetas_de_forma_no_falla() -> None:
+    # Borde: solo perillas que escalan; la mano sale igual, sin una de forma.
+    cartas = {"seguido": perilla("birth.cadence.seconds"), "lejos": perilla("reach")}
+    mano = deal(equipo("a"), cartas, MANO, set(), random.Random(1))
+    assert {oferta.card for oferta in mano} == {"seguido", "lejos"}
 
 
 def test_mano_corta_trae_las_que_hay() -> None:

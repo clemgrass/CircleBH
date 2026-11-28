@@ -561,7 +561,6 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
             "values": [2.0, 3.0, 4.0],
             "lifetime": 0.0,
         },
-        "shape": True,
     }
 
 

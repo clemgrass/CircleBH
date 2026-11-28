@@ -852,8 +852,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "point_cooldown": {
       "title": "Disparar más seguido",
@@ -867,8 +866,7 @@
         "values": [
           0.8
         ]
-      },
-      "shape": false
+      }
     },
     "spread_rotated": {
       "title": "Repartir en la vuelta",
@@ -888,8 +886,7 @@
           4.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "spread_sectors": {
       "title": "Un disparo por sector",
@@ -908,8 +905,7 @@
           4.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "spread_fan": {
       "title": "Abrir en abanico",
@@ -929,8 +925,7 @@
           5.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "copy_parallel": {
       "title": "Disparar en paralelo",
@@ -951,8 +946,7 @@
           16.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "copy_mirror": {
       "title": "Reflejar",
@@ -971,8 +965,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "aim_step": {
       "title": "Girar cada disparo",
@@ -992,8 +985,7 @@
           2.356194490192345
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "aim_farthest": {
       "title": "Apuntar al más lejano",
@@ -1011,8 +1003,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "aim_lines": {
       "title": "Apuntar al más entero",
@@ -1030,8 +1021,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "aim_threat": {
       "title": "Apuntar al más peligroso",
@@ -1049,8 +1039,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "aim_centroid": {
       "title": "Apuntar al medio del grupo",
@@ -1069,8 +1058,7 @@
           300.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "cadence_moving": {
       "title": "Disparar al moverte",
@@ -1089,8 +1077,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "cadence_still": {
       "title": "Disparar quieto",
@@ -1109,8 +1096,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "cadence_rhythm": {
       "title": "Disparar al ritmo",
@@ -1130,8 +1116,7 @@
           7.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "origin_last_hit": {
       "title": "Nacer en el último golpe",
@@ -1150,8 +1135,7 @@
           1.2
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "rotated_more": {
       "title": "Una copia más",
@@ -1165,8 +1149,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "sectors_more": {
       "title": "Un sector más",
@@ -1180,8 +1163,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "fan_more": {
       "title": "Un punto más en el abanico",
@@ -1195,8 +1177,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "fan_wider": {
       "title": "Abrir más el abanico",
@@ -1210,8 +1191,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "parallel_wider": {
       "title": "Separar los rieles",
@@ -1225,8 +1205,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "centroid_wider": {
       "title": "Mirar más lejos",
@@ -1240,8 +1219,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "rhythm_more": {
       "title": "Un golpe más en el compás",
@@ -1255,8 +1233,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "wave_normal": {
       "title": "Ondular",
@@ -1281,8 +1258,7 @@
           16.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "wave_along": {
       "title": "Avanzar a tirones",
@@ -1306,8 +1282,7 @@
           12.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "spin": {
       "title": "Girar",
@@ -1328,8 +1303,7 @@
           3.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "derive": {
       "title": "Derivar",
@@ -1340,8 +1314,7 @@
         "kind": "operator",
         "operator": "derive",
         "lifetime": 3.0
-      },
-      "shape": true
+      }
     },
     "integrate": {
       "title": "Integrar",
@@ -1352,8 +1325,7 @@
         "kind": "operator",
         "operator": "integrate",
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "anchor_follow": {
       "title": "Anclar a ti",
@@ -1370,8 +1342,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "boomerang": {
       "title": "Ir y volver",
@@ -1397,8 +1368,7 @@
           -90.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "loop": {
       "title": "Hacer rulos",
@@ -1436,8 +1406,7 @@
           20.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "curve": {
       "title": "Curvar",
@@ -1463,8 +1432,7 @@
           -60.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "pursuit": {
       "title": "Perseguir",
@@ -1485,8 +1453,7 @@
           3.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "charge": {
       "title": "Cargar el punto",
@@ -1507,8 +1474,7 @@
           -5.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "drag": {
       "title": "Frenar",
@@ -1529,8 +1495,7 @@
           0.8
         ],
         "lifetime": 3.0
-      },
-      "shape": true
+      }
     },
     "wave_wider": {
       "title": "Ondular más ancho",
@@ -1544,8 +1509,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "spin_faster": {
       "title": "Girar más rápido",
@@ -1559,8 +1523,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "pursuit_sharper": {
       "title": "Perseguir más cerrado",
@@ -1574,8 +1537,7 @@
         "values": [
           1.5
         ]
-      },
-      "shape": false
+      }
     },
     "charge_stronger": {
       "title": "Cargar más el punto",
@@ -1589,8 +1551,7 @@
         "values": [
           1.5
         ]
-      },
-      "shape": false
+      }
     },
     "grow": {
       "title": "Crecer al viajar",
@@ -1605,8 +1566,7 @@
           6.0,
           10.0
         ]
-      },
-      "shape": false
+      }
     },
     "trail": {
       "title": "Dejar un rastro",
@@ -1621,8 +1581,7 @@
           0.15,
           0.25
         ]
-      },
-      "shape": true
+      }
     },
     "trail_denser": {
       "title": "Rastro más denso",
@@ -1636,8 +1595,7 @@
         "values": [
           0.8
         ]
-      },
-      "shape": false
+      }
     },
     "trail_longer": {
       "title": "Rastro más largo",
@@ -1651,8 +1609,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "reach_longer": {
       "title": "Llegar más lejos",
@@ -1666,8 +1623,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "push": {
       "title": "Empujar",
@@ -1688,8 +1644,7 @@
           1.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "pierce": {
       "title": "Atravesar",
@@ -1710,8 +1665,7 @@
           2.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "bounce": {
       "title": "Rebotar",
@@ -1732,8 +1686,7 @@
           2.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "refract": {
       "title": "Refractarse",
@@ -1755,8 +1708,7 @@
           0.8
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "chain": {
       "title": "Saltar al vecino",
@@ -1778,8 +1730,7 @@
           3.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "orbit": {
       "title": "Orbitar",
@@ -1802,8 +1753,7 @@
           3.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "split": {
       "title": "Dividirse al pegar",
@@ -1825,8 +1775,7 @@
           3.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "lines_more": {
       "title": "Quitar una línea más",
@@ -1840,8 +1789,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "push_harder": {
       "title": "Empujar más fuerte",
@@ -1855,8 +1803,7 @@
         "values": [
           1.5
         ]
-      },
-      "shape": false
+      }
     },
     "pierce_more": {
       "title": "Atravesar uno más",
@@ -1870,8 +1817,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "bounce_more": {
       "title": "Un rebote más",
@@ -1885,8 +1831,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "refract_more": {
       "title": "Una refracción más",
@@ -1900,8 +1845,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "chain_more": {
       "title": "Un salto más",
@@ -1915,8 +1859,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "chain_wider": {
       "title": "Saltar más lejos",
@@ -1930,8 +1873,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "orbit_longer": {
       "title": "Orbitar más rato",
@@ -1945,8 +1887,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "split_more": {
       "title": "Una hija más",
@@ -1960,8 +1901,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "split_deeper": {
       "title": "Las hijas también se dividen",
@@ -1975,8 +1915,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "end_burst": {
       "title": "Estallar al final",
@@ -1995,8 +1934,7 @@
           5.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "end_return": {
       "title": "Volver a ti",
@@ -2013,8 +1951,7 @@
           0.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "end_wrap": {
       "title": "Reaparecer por el otro lado",
@@ -2032,8 +1969,7 @@
           1.0
         ],
         "lifetime": 0.0
-      },
-      "shape": true
+      }
     },
     "burst_more": {
       "title": "Un punto más al estallar",
@@ -2047,8 +1983,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "wrap_more": {
       "title": "Una vuelta más",
@@ -2062,8 +1997,7 @@
         "values": [
           1.0
         ]
-      },
-      "shape": false
+      }
     },
     "player_speed": {
       "title": "Moverte más rápido",
@@ -2077,8 +2011,7 @@
         "values": [
           1.1
         ]
-      },
-      "shape": false
+      }
     },
     "player_radius": {
       "title": "Achicar tu círculo",
@@ -2092,8 +2025,7 @@
         "values": [
           0.9
         ]
-      },
-      "shape": false
+      }
     },
     "player_charge": {
       "title": "Cargarte más",
@@ -2107,8 +2039,7 @@
         "values": [
           1.25
         ]
-      },
-      "shape": false
+      }
     },
     "new_weapon": {
       "title": "Sumar otro punto",
@@ -2117,8 +2048,7 @@
       "weapons": [],
       "change": {
         "kind": "weapon"
-      },
-      "shape": true
+      }
     }
   }
 }
