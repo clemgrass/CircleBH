@@ -6,7 +6,7 @@ Un juego del género survivors hecho en Python con [pygame-ce](https://pyga.me/)
 
 `CircleBH` es un nombre provisorio.
 
-> En construcción. La 0.2.0 trae diez enemigos y una partida con la forma de un tema de house, que termina en un modo infinito cada vez más difícil. El punto dispara solo en línea recta. Al subir de nivel eliges una tarjeta: mejorar un arma, mejorarte a ti o sumar otro punto. El catálogo de mejoras llega después.
+> En construcción. La 0.2.0 trae diez enemigos y una partida con la forma de un tema de house, que termina en un modo infinito cada vez más difícil. Al subir de nivel eliges una tarjeta: mejorar un arma, mejorarte a ti o sumar otro punto. La 0.3.0, en curso, trae el catálogo de mejoras del punto; sus números todavía no están afinados.
 
 ## Jugar
 
@@ -38,6 +38,19 @@ f₁(t) = p₀ + v·t·û
 `p₀` es donde estabas al disparar, `v` es la rapidez y `û` la dirección. El punto apunta a donde se va a cruzar con el enemigo, no a donde está.
 
 Al subir de nivel puedes sumar `f₂`, `f₃` y `f₄`. Cada una parte igual a `f₁` y se mejora por su lado. La `k`-ésima apunta al `k`-ésimo enemigo más cercano, y si hay menos enemigos que armas, la cuenta da la vuelta: con dos enemigos, `f₃` vuelve al más cercano. Así el fuego se reparte solo.
+
+Cada tarjeta cambia la función en uno de los cuatro momentos del punto:
+
+- **nace:** cuántos puntos, cuándo y hacia dónde, como `Cₙ`, el ángulo áureo o un ritmo euclidiano;
+- **viaja:** su camino, como una onda, una espiral, un bumerán o una persecución;
+- **pega:** qué hace al golpear, como rebotar, dividirse u orbitar al enemigo;
+- **termina:** qué hace al final, como estallar o volver a ti.
+
+Las tarjetas se suman, y las formas salen de combinarlas. Una espiral que ondula, por ejemplo, es:
+
+```
+f₁(t) = p₀ + R(Ωt)·[v·t·û + A·sin(k·t + φ)·n̂]
+```
 
 ## Documentos
 

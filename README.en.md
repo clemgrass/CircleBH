@@ -6,7 +6,7 @@ A survivors-like game made in Python with [pygame-ce](https://pyga.me/). Everyth
 
 `CircleBH` is a working title.
 
-> Work in progress. Version 0.2.0 brings ten enemies and a run shaped like a house track, which ends in an endless mode that keeps getting harder. The point shoots on its own in a straight line. When you level up, you pick a card: upgrade a weapon, upgrade yourself or add another point. The upgrade catalog comes later.
+> Work in progress. Version 0.2.0 brings ten enemies and a run shaped like a house track, which ends in an endless mode that keeps getting harder. When you level up, you pick a card: upgrade a weapon, upgrade yourself or add another point. Version 0.3.0, in progress, brings the point's upgrade catalog; its numbers are not tuned yet.
 
 ## Play
 
@@ -38,6 +38,19 @@ f₁(t) = p₀ + v·t·û
 `p₀` is where you were when you shot, `v` is the speed and `û` the direction. The point aims at where it will meet the enemy, not at where the enemy is.
 
 When you level up, you can add `f₂`, `f₃` and `f₄`. Each one starts out equal to `f₁` and is upgraded on its own. The `k`-th one aims at the `k`-th nearest enemy, and if there are fewer enemies than weapons, the count wraps around: with two enemies, `f₃` goes back to the nearest one. That way the fire spreads out by itself.
+
+Each card changes the function at one of the point's four moments:
+
+- **birth:** how many points, when and where to, like `Cₙ`, the golden angle or a Euclidean rhythm;
+- **travel:** its path, like a wave, a spiral, a boomerang or a pursuit;
+- **hit:** what it does when it strikes, like bouncing, splitting or orbiting the enemy;
+- **end:** what it does at the end, like bursting or coming back to you.
+
+Cards add up, and the shapes come from combining them. A spiral that waves, for example, is:
+
+```
+f₁(t) = p₀ + R(Ωt)·[v·t·û + A·sin(k·t + φ)·n̂]
+```
 
 ## Documents
 
