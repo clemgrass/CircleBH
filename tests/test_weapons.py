@@ -1,5 +1,6 @@
 """Tests del arma punto: una bala que se dispara sola al centro del enemigo más cercano."""
 
+import math
 import random
 from dataclasses import replace
 
@@ -9,14 +10,20 @@ from pygame.math import Vector2
 from circlebh.balance import (
     BALANCE,
     AdvanceTerm,
+    ChargeTerm,
     CooldownCadence,
+    EnemyAnchor,
     EnemySpec,
+    FollowAnchor,
     LastHitOrigin,
     MirrorCopy,
     ParallelCopy,
     PierceHit,
+    PursuitTerm,
     RotatedSpread,
+    SpinTerm,
     StarPolygonShape,
+    TrailSpec,
     WeaponSpec,
 )
 from circlebh.pilot import pilot_intent
@@ -26,7 +33,13 @@ from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import Event, Hit, Shot
 from circlebh.world.game import World
-from circlebh.world.weapons import Bullet, ProjectileWeapon, Weapon, check_weapons
+from circlebh.world.weapons import (
+    Bullet,
+    GuidedBullet,
+    ProjectileWeapon,
+    Weapon,
+    check_weapons,
+)
 
 # 0,5 s = 30 pasos entre disparos; 600 / 60 = 10 unidades por paso; 700 / 10 = 70 pasos
 # de vida.
@@ -431,10 +444,7 @@ def test_balance_trae_una_sola_funcion_base() -> None:
         ({"lifetime": -1.0}, "lifetime"),
         # Lo que el punto todavía no sabe hacer llega con su grupo del plan.
         ({"hit": (PierceHit(kind="pierce", count=1),)}, "hit"),
-        ({"payload": replace(POINT.payload, size=4.0)}, "payload.size"),
-        ({"payload": replace(POINT.payload, growth=4.0)}, "payload.growth"),
         ({"payload": replace(POINT.payload, lines=2)}, "payload.lines"),
-        ({"trail": replace(POINT.trail, gap=0.1)}, "trail.gap"),
     ],
 )
 def test_rechaza_lo_que_no_se_puede_armar(
@@ -554,6 +564,247 @@ def test_reflejo_invierte_la_normal() -> None:
     assert original.position.y == pytest.approx(25.0)
     assert reflejada.position.y == pytest.approx(-25.0)
     assert reflejada.position.x == pytest.approx(original.position.x)
+
+
+def test_reflejo_invierte_el_giro() -> None:
+    # Borde (N5): la copia reflejada de una espiral gira al revés.
+    espiral = replace(SPEC, path=(*SPEC.path, SpinTerm(kind="spin", omega=2.0)))
+    original = Bullet(Vector2(), Vector2(1, 0), espiral)
+    reflejada = Bullet(Vector2(), Vector2(1, 0), espiral, mirrored=True)
+    for _ in range(30):
+        original.step()
+        reflejada.step()
+    assert original.position.y > 0
+    assert reflejada.position.y == pytest.approx(-original.position.y)
+
+
+SIGUE = replace(SPEC, anchor=FollowAnchor(kind="follow"))
+
+
+def test_follow_se_mueve_con_el_jugador() -> None:
+    # V6: el origen de la trayectoria es el jugador de ahora.
+    bullet = Bullet(Vector2(), Vector2(1, 0), SIGUE, anchor=Vector2())
+    for numero in range(1, 11):
+        bullet.step(anchor=Vector2(0, 5 * numero))
+    assert bullet.position.x == pytest.approx(SPEED * 10 * STEP)
+    assert bullet.position.y == pytest.approx(50.0)
+    assert bullet.previous.y == pytest.approx(45.0)
+
+
+def test_follow_con_jugador_quieto_es_birth() -> None:
+    # Borde: sin moverte, es el punto de siempre.
+    sigue = Bullet(Vector2(), Vector2(1, 0), SIGUE, anchor=Vector2())
+    fija = Bullet(Vector2(), Vector2(1, 0), SPEC)
+    for _ in range(10):
+        sigue.step(anchor=Vector2())
+        fija.step()
+    assert sigue.position == fija.position
+
+
+def test_birth_no_sigue_al_ancla() -> None:
+    # Negativo: con `anchor: birth`, la bala no se mueve con el jugador.
+    bullet = Bullet(Vector2(), Vector2(1, 0), SPEC, anchor=Vector2())
+    bullet.step(anchor=Vector2(0, 100))
+    assert bullet.position.y == 0
+
+
+def test_base_con_ancla_enemy_se_rechaza() -> None:
+    # Negativo: el ancla en el enemigo la pone `orbit` al pegar, no el balance.
+    arma = replace(POINT, anchor=EnemyAnchor(kind="enemy"))
+    with pytest.raises(ValueError, match=r"weapon\.anchor"):
+        check_weapons(replace(BALANCE, weapon=arma))
+
+
+# --- El modo integrado: persecución y carga (V10 y V11) ---
+
+
+def con_termino(spec: WeaponSpec, termino: object) -> WeaponSpec:
+    return replace(spec, path=(*spec.path, termino))
+
+
+def guiada(spec: WeaponSpec, objetivo: Enemy | None = None) -> GuidedBullet:
+    return GuidedBullet(Vector2(), Vector2(1, 0), spec, target=objetivo)
+
+
+def test_persecucion_alcanza_al_que_gira() -> None:
+    # V10: un hexágono da vueltas de radio 100 en torno a (300, 0), a 100 por segundo;
+    # la bala lo persigue y le pega antes de 3 s.
+    persigue = con_termino(POINT, PursuitTerm(kind="pursuit", turn=3.0))
+    objetivo = enemigo(300, 100)
+    bala = guiada(persigue, objetivo)
+    for numero in range(1, 181):
+        angulo = numero * STEP
+        objetivo.previous = Vector2(objetivo.position)
+        objetivo.position = Vector2(
+            300 + 100 * math.sin(angulo), 100 * math.cos(angulo)
+        )
+        bala.step(context=contexto(Vector2(), [objetivo], numero))
+        if objetivo.hit_by(bala.previous, bala.position) is not None:
+            return
+    pytest.fail("la bala no alcanzó al hexágono en 3 s")
+
+
+def test_persecucion_cero_va_derecho() -> None:
+    # Borde: sin giro máximo, la bala sigue su rumbo.
+    persigue = con_termino(POINT, PursuitTerm(kind="pursuit", turn=0.0))
+    bala = guiada(persigue, enemigo(0, 300))
+    for numero in range(30):
+        bala.step(context=contexto(Vector2(), [enemigo(0, 300)], numero))
+    assert bala.position.y == pytest.approx(0.0)
+    assert bala.position.x == pytest.approx(300 * 30 * STEP)
+
+
+def test_persecucion_no_cambia_la_rapidez() -> None:
+    # Decisión 4 de la spec: las fuerzas tuercen el rumbo; la rapidez la da el avance.
+    persigue = con_termino(POINT, PursuitTerm(kind="pursuit", turn=3.0))
+    objetivo = enemigo(0, 300)
+    bala = guiada(persigue, objetivo)
+    for numero in range(60):
+        bala.step(context=contexto(Vector2(), [objetivo], numero))
+        largo = bala.position.distance_to(bala.previous)
+        assert largo == pytest.approx(300 * STEP, abs=1e-9)
+    assert bala.position.y > 0
+
+
+def test_si_su_enemigo_muere_sigue_al_mas_cercano() -> None:
+    persigue = con_termino(POINT, PursuitTerm(kind="pursuit", turn=3.0))
+    muerto, otro = enemigo(300, 0), enemigo(0, -300)
+    for k in range(6):
+        muerto.remove_edge(k)
+    bala = guiada(persigue, muerto)
+    for numero in range(30):
+        bala.step(context=contexto(Vector2(), [muerto, otro], numero))
+    assert bala.position.y < 0
+
+
+CARGADO = replace(HEXAGON, charge_per_line=1.0)
+
+
+def test_carga_contraria_se_tuerce_hacia_el_enemigo() -> None:
+    # V11: una carga negativa siente la atracción de un hexágono de carga 6 y se le
+    # acerca, sin acelerar.
+    carga = con_termino(POINT, ChargeTerm(kind="charge", charge=-5.0))
+    hexagono = Enemy(CARGADO, Vector2(150, 60))
+    bala = guiada(carga)
+    for numero in range(20):
+        bala.step(context=contexto(Vector2(), [hexagono], numero))
+        assert bala.position.distance_to(bala.previous) == pytest.approx(300 * STEP)
+    assert bala.position.y > 1.0
+
+
+def test_carga_cero_va_derecho() -> None:
+    # Negativo.
+    carga = con_termino(POINT, ChargeTerm(kind="charge", charge=0.0))
+    hexagono = Enemy(CARGADO, Vector2(150, 60))
+    bala = guiada(carga)
+    for numero in range(20):
+        bala.step(context=contexto(Vector2(), [hexagono], numero))
+    assert bala.position.y == pytest.approx(0.0)
+
+
+def test_el_arma_dispara_guiadas_si_persiguen() -> None:
+    persigue = con_termino(SPEC, PursuitTerm(kind="pursuit", turn=3.0))
+    weapon = ProjectileWeapon(persigue, 0)
+    paso(weapon, Vector2(), [enemigo(300, 0)])
+    [bala] = weapon.bullets
+    assert isinstance(bala, GuidedBullet)
+
+
+def test_el_radio_crece_con_la_edad() -> None:
+    # V12: `s(t) = size + growth·t`.
+    crece = replace(SPEC, payload=replace(SPEC.payload, size=2.0, growth=6.0))
+    bala = Bullet(Vector2(), Vector2(1, 0), crece)
+    for _ in range(30):
+        bala.step()
+    assert bala.size == pytest.approx(5.0)
+
+
+def golpea_al_pasar(spec: WeaponSpec, enemigo_al_lado: Enemy) -> bool:
+    """Si una bala de `spec` hacia `+x` le quita una línea a `enemigo_al_lado`."""
+    bala = Bullet(Vector2(), Vector2(1, 0), spec)
+    for _ in range(60):
+        bala.step()
+        if ProjectileWeapon._strike(bala, [enemigo_al_lado]) is not None:
+            return True
+    return False
+
+
+def test_el_arma_pega_con_el_radio_de_la_bala() -> None:
+    # La bala que crece pega a un hexágono que el punto deja pasar de largo: su punta
+    # de abajo queda a 26 − 24 = 2 del camino.
+    crece = replace(SPEC, payload=replace(SPEC.payload, growth=30.0))
+    assert not golpea_al_pasar(SPEC, enemigo(300, 26))
+    assert golpea_al_pasar(crece, enemigo(300, 26))
+
+
+# --- El rastro (T6) ---
+
+CON_RASTRO = replace(SPEC, trail=TrailSpec(gap=0.1, lifetime=0.5))
+
+
+def puntos_del_rastro(weapon: ProjectileWeapon) -> list[Bullet]:
+    return [bala for bala in weapon.bullets if bala.spec.path == ()]
+
+
+def un_disparo(spec: WeaponSpec) -> ProjectileWeapon:
+    """Un arma con una sola bala hacia `+x`, que no vuelve a disparar."""
+    weapon = ProjectileWeapon(spec, 0)
+    weapon.bullets.append(Bullet(Vector2(), Vector2(1, 0), spec))
+    return weapon
+
+
+def test_rastro_deja_un_punto_cada_gap() -> None:
+    # Cada 0,1 s (6 pasos) queda un punto quieto; en 30 pasos, cinco.
+    weapon = un_disparo(CON_RASTRO)
+    for _ in range(30):
+        paso(weapon, Vector2(), [])
+    puntos = puntos_del_rastro(weapon)
+    assert len(puntos) == 5
+    assert [round(p.position.x) for p in puntos] == [60, 120, 180, 240, 300]
+
+
+def test_punto_del_rastro_dura_su_lifetime() -> None:
+    # El primero nace en el paso 6 y dura 0,5 s (30 pasos): en el paso 36 ya no está.
+    weapon = un_disparo(CON_RASTRO)
+    for _ in range(36):
+        paso(weapon, Vector2(), [])
+    assert round(puntos_del_rastro(weapon)[0].position.x) == 120
+
+
+def test_enemigo_que_pasa_por_el_rastro_pierde_una_linea() -> None:
+    # Un punto quieto del rastro: el hexágono le pasa por encima y pierde una línea.
+    weapon = un_disparo(CON_RASTRO)
+    for _ in range(6):
+        paso(weapon, Vector2(), [])
+    [punto] = puntos_del_rastro(weapon)
+    weapon.bullets = [punto]
+    # Baja a su rapidez, 120: su punta de abajo (a 24) cruza el punto en unos 13 pasos.
+    # El jugador está lejos: lo que el arma dispare no llega.
+    cruza = enemigo(60, 50)
+    cruza.velocity = Vector2(0, -120)
+    golpes: list[Event] = []
+    for _ in range(40):
+        cruza.step(Vector2())
+        golpes += weapon.update(contexto(Vector2(5000, 0), [cruza]))
+    assert sum(isinstance(e, Hit) for e in golpes) == 1
+    assert punto not in weapon.bullets
+
+
+def test_los_puntos_no_dejan_rastro() -> None:
+    # Borde: un punto del rastro tiene `gap` 0.
+    weapon = un_disparo(CON_RASTRO)
+    for _ in range(12):
+        paso(weapon, Vector2(), [])
+    assert all(p.spec.trail.gap == 0 for p in puntos_del_rastro(weapon))
+    assert len(puntos_del_rastro(weapon)) == 2
+
+
+def test_gap_cero_no_deja_rastro() -> None:
+    # Negativo.
+    weapon = un_disparo(SPEC)
+    for _ in range(30):
+        paso(weapon, Vector2(), [])
+    assert puntos_del_rastro(weapon) == []
 
 
 def test_cn_suelta_n_balas_por_disparo() -> None:

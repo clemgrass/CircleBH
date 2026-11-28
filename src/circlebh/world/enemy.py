@@ -17,6 +17,7 @@ from circlebh.world.clock import STEP
 from circlebh.world.collisions import (
     circles_touch,
     segment_circle_entry,
+    segment_distance,
     segment_touches_circle,
 )
 from circlebh.world.danger import NEUTRAL, Danger
@@ -246,6 +247,40 @@ class Enemy:
         return first_crossing(
             relative_start, relative_end, {k: self.figure[k] for k in candidates}
         )
+
+    def touched_by(
+        self, start: Vector2, end: Vector2, radius: float
+    ) -> tuple[float, int] | None:
+        """Como `hit_by`, para una bala de radio `radius` (V12): la línea que su tramo
+        toca a menos de `radius`, como `(t, k)`. Con radio 0 es `hit_by`.
+
+        El tramo se mide en el marco del enemigo, como en `hit_by`. Si toca varias
+        líneas, gana la de menor `t`, la fracción del tramo donde está más cerca.
+        """
+        if radius <= 0:
+            return self.hit_by(start, end)
+        relative_start = (
+            to_local(start, self.previous, self.previous_angle) - self.offset
+        )
+        relative_end = to_local(end, self.position, self.angle) - self.offset
+        if isinstance(self.spec.shape, CircleShape):
+            if not self.edges:
+                return None
+            reach = self.spec.radius + radius
+            t = segment_circle_entry(relative_start, relative_end, Vector2(), reach)
+            return None if t is None else (t, 0)
+        envelope = self.spec.radius + ENVELOPE_SLACK + radius
+        if not segment_touches_circle(
+            relative_start, relative_end, Vector2(), envelope
+        ):
+            return None
+        best: tuple[float, int] | None = None
+        for k in self.edges:
+            a, b = self.figure[k]
+            distance, t = segment_distance(relative_start, relative_end, a, b)
+            if distance <= radius and (best is None or t < best[0]):
+                best = (t, k)
+        return best
 
     def acceleration(self, context: Context) -> Vector2:
         """La suma de lo que aporta cada patrón, menos el roce: `a = Σ patrón − γ·v`.

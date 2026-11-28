@@ -22,9 +22,14 @@ import pygame
 from pygame.math import Vector2
 
 from circlebh.balance import (
+    AdvanceTerm,
     CardSpec,
     CentroidAim,
+    ChargeTerm,
+    DragTerm,
     FanSpread,
+    FollowAnchor,
+    HarmonicTerm,
     LastHitOrigin,
     MirrorCopy,
     MotionCadence,
@@ -32,10 +37,12 @@ from circlebh.balance import (
     ParallelCopy,
     PlayerChange,
     PlayerSpec,
+    PursuitTerm,
     RankedAim,
     RhythmCadence,
     RotatedSpread,
     SectorsSpread,
+    SpinTerm,
     StepAim,
     WeaponSpec,
 )
@@ -295,15 +302,18 @@ def _draw_back(
     match view.spec.change:
         case PlayerChange(field=field):
             formula = PLAYER_FORMULAS[field]
-            birth = ""
+            lines: list[str] = []
         case _:
             assert view.weapon is not None
             formula = weapon_formula(view.weapon, view.label)
-            birth = birth_formula(view.weapon)
-    _centered(surface, formula, 20, 0.24, viewport, fg)
-    if birth:
-        _centered(surface, birth, 16, 0.32, viewport, fg)
-    y = 0.42
+            lines = [birth_formula(view.weapon), path_notes(view.weapon)]
+    _centered(surface, formula, 20, 0.2, viewport, fg)
+    height = 0.27
+    for line in lines:
+        if line:
+            _centered(surface, line, 15, height, viewport, fg)
+            height += 0.06
+    y = max(0.42, height + 0.06)
     for change in view.changes:
         _draw_change(surface, change, y, viewport, palette)
         y += 0.11
@@ -434,22 +444,54 @@ def _draw_player_preview(
 
 def weapon_formula(spec: WeaponSpec, name: str) -> str:
     """La fórmula del arma `name`, como `f₂(t) = p₀ + v·t·û`, escrita desde los
-    términos de su camino (ADR 0034): los de `û` y los de `n̂`, cada grupo sumado."""
+    términos de su camino (ADR 0034): los de `û` y los de `n̂`, cada grupo sumado, y
+    girados con `R(Ωt)` si hay giro. Con el ancla en ti, el origen es `@(t)`."""
     axes = {"along": "û", "normal": "n̂"}
+    waves = iter(range(1, len(spec.path) + 1))
+    labels = {
+        id(term): next(waves) for term in spec.path if isinstance(term, HarmonicTerm)
+    }
     terms = []
     for axis, unit in axes.items():
-        parts = [
-            _monomial(i)
-            for term in spec.path
-            if term.axis == axis
-            for i, c in enumerate(term.coefficients)
-            if c
-        ]
+        parts: list[str] = []
+        for term in spec.path:
+            match term:
+                case AdvanceTerm(axis=a, coefficients=coefficients) if a == axis:
+                    parts += [_monomial(i) for i, c in enumerate(coefficients) if c]
+                case HarmonicTerm(axis=a) if a == axis:
+                    i = _sub(labels[id(term)])
+                    parts.append(f"A{i}·sin(k{i}t + φ{i})")
         if len(parts) == 1:
             terms.append(f"{parts[0]}·{unit}")
         elif parts:
             terms.append(f"({' + '.join(parts)})·{unit}")
-    return f"{name}(t) = p₀ + " + " + ".join(terms) if terms else f"{name}(t) = p₀"
+    start = "@(t)" if isinstance(spec.anchor, FollowAnchor) else "p₀"
+    if not terms:
+        return f"{name}(t) = {start}"
+    body = " + ".join(terms)
+    if any(isinstance(term, SpinTerm) for term in spec.path):
+        body = f"R(Ωt)·[{body}]"
+    return f"{name}(t) = {start} + {body}"
+
+
+def path_notes(spec: WeaponSpec) -> str:
+    """Lo que el camino hace además de su fórmula, en una línea: el roce, la
+    persecución y la carga. Vacío si no hace nada de eso."""
+    notes = {
+        DragTerm: "con roce",
+        PursuitTerm: "persigue",
+        ChargeTerm: "siente cargas",
+    }
+    found = [
+        text
+        for cls, text in notes.items()
+        if any(isinstance(t, cls) for t in spec.path)
+    ]
+    if spec.trail.gap > 0:
+        found.append(f"rastro cada {number(spec.trail.gap)} s")
+    if spec.payload.growth > 0:
+        found.append(f"crece {number(spec.payload.growth)}/s")
+    return "Viaja: " + " · ".join(found) if found else ""
 
 
 def birth_formula(spec: WeaponSpec) -> str:

@@ -734,7 +734,72 @@ class AdvanceTerm:
     avance."""
 
 
-type PathTerm = AdvanceTerm
+@dataclass(frozen=True)
+class HarmonicTerm:
+    """Un armónico, `A·sin(k·t + φ)`, por su eje (V1, V2 y V8)."""
+
+    kind: Literal["harmonic"]
+
+    axis: Literal["along", "normal"]
+    """Por `û` (`along`, el vaivén) o por `n̂` (`normal`, la onda)."""
+
+    amplitude: float
+    """`A`, en unidades del plano."""
+
+    k: float
+    """`k`, en radianes por segundo."""
+
+    phase: float
+    """`φ`, en radianes."""
+
+
+@dataclass(frozen=True)
+class SpinTerm:
+    """El giro: la suma de los términos gira en `Ω·t` (V3). Los giros se suman."""
+
+    kind: Literal["spin"]
+
+    omega: float
+    """`Ω`, en radianes por segundo, antihorario."""
+
+
+@dataclass(frozen=True)
+class DragTerm:
+    """El roce: el tiempo del camino se frena, `s(t) = τ_f·(1 − e^{−t/τ_f})`, y con el
+    avance de grado 1 la bala se queda a `v·τ_f` de donde nació (T4)."""
+
+    kind: Literal["drag"]
+
+    tau: float
+    """`τ_f`, en segundos."""
+
+
+@dataclass(frozen=True)
+class PursuitTerm:
+    """La persecución: el rumbo gira hacia su enemigo, a lo más `turn` radianes por
+    segundo (V10). La rapidez la sigue dando el avance (decisión 4 de la spec del
+    catálogo)."""
+
+    kind: Literal["pursuit"]
+
+    turn: float
+    """`ω_max`, en radianes por segundo."""
+
+
+@dataclass(frozen=True)
+class ChargeTerm:
+    """La carga: la bala siente la ley de cargas como un cuerpo de masa 1, y la parte
+    normal de la fuerza tuerce su rumbo (V11). No acelera."""
+
+    kind: Literal["charge"]
+
+    charge: float
+    """`q`. Con el signo contrario al de los enemigos, se tuerce hacia ellos."""
+
+
+type PathTerm = (
+    AdvanceTerm | HarmonicTerm | SpinTerm | DragTerm | PursuitTerm | ChargeTerm
+)
 """Un término de la trayectoria. Los términos se suman."""
 
 
@@ -745,7 +810,23 @@ class BirthAnchor:
     kind: Literal["birth"]
 
 
-type AnchorSpec = BirthAnchor
+@dataclass(frozen=True)
+class FollowAnchor:
+    """La trayectoria parte del jugador de ahora: tus disparos se mueven contigo (V6).
+    Se llama `follow` para no repetir el `kind` del origen `player`."""
+
+    kind: Literal["follow"]
+
+
+@dataclass(frozen=True)
+class EnemyAnchor:
+    """La trayectoria parte del centro de un enemigo: la pone `orbit` en sus hijas, al
+    pegar (P8). Una tarjeta ni la base pueden ponerla."""
+
+    kind: Literal["enemy"]
+
+
+type AnchorSpec = BirthAnchor | FollowAnchor | EnemyAnchor
 """Desde dónde se mide la trayectoria mientras la bala viaja."""
 
 
@@ -1872,6 +1953,280 @@ BALANCE = Balance(
             change=KnobChange(
                 kind="knob", field="birth.cadence.rhythm.hits", op="add", values=(1.0,)
             ),
+            shape=False,
+        ),
+        "wave_normal": CardSpec(
+            title="Ondular",
+            symbol="A·sin(kt)·n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    HarmonicTerm(
+                        kind="harmonic", axis="normal", amplitude=30.0, k=8.0, phase=0.0
+                    ),
+                ),
+                field="k",
+                values=(8.0, 12.0, 16.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "wave_along": CardSpec(
+            title="Avanzar a tirones",
+            symbol="A·sin(kt)·û",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    HarmonicTerm(
+                        kind="harmonic", axis="along", amplitude=40.0, k=8.0, phase=0.0
+                    ),
+                ),
+                field="k",
+                values=(8.0, 12.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "spin": CardSpec(
+            title="Girar",
+            symbol="R(Ωt)",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(SpinTerm(kind="spin", omega=2.0),),
+                field="omega",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "derive": CardSpec(
+            title="Derivar",
+            symbol="d/dt",
+            family="operator",
+            weapons=(),
+            change=OperatorChange(kind="operator", operator="derive", lifetime=3.0),
+            shape=True,
+        ),
+        "integrate": CardSpec(
+            title="Integrar",
+            symbol="∫dt",
+            family="operator",
+            weapons=(),
+            change=OperatorChange(kind="operator", operator="integrate", lifetime=0.0),
+            shape=True,
+        ),
+        "anchor_follow": CardSpec(
+            title="Anclar a ti",
+            symbol="p₀ = @(t)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=FollowAnchor(kind="follow"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "boomerang": CardSpec(
+            title="Ir y volver",
+            symbol="− c·t²·û",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    AdvanceTerm(
+                        kind="advance", axis="along", coefficients=(0.0, 0.0, -60.0)
+                    ),
+                ),
+                field="coefficients[2]",
+                values=(-60.0, -90.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "loop": CardSpec(
+            title="Hacer rulos",
+            symbol="R·(−sin kt, 1 − cos kt)",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    HarmonicTerm(
+                        kind="harmonic",
+                        axis="along",
+                        amplitude=30.0,
+                        k=14.0,
+                        phase=3.141592653589793,
+                    ),
+                    HarmonicTerm(
+                        kind="harmonic",
+                        axis="normal",
+                        amplitude=30.0,
+                        k=14.0,
+                        phase=-1.5707963267948966,
+                    ),
+                    AdvanceTerm(kind="advance", axis="normal", coefficients=(30.0,)),
+                ),
+                field="k",
+                values=(14.0, 20.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "curve": CardSpec(
+            title="Curvar",
+            symbol="c·t²·n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    AdvanceTerm(
+                        kind="advance", axis="normal", coefficients=(0.0, 0.0, 60.0)
+                    ),
+                ),
+                field="coefficients[2]",
+                values=(60.0, -60.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "pursuit": CardSpec(
+            title="Perseguir",
+            symbol="ω ≤ ωmáx",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(PursuitTerm(kind="pursuit", turn=2.0),),
+                field="turn",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "charge": CardSpec(
+            title="Cargar el punto",
+            symbol="q",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(ChargeTerm(kind="charge", charge=-3.0),),
+                field="charge",
+                values=(-3.0, -5.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "drag": CardSpec(
+            title="Frenar",
+            symbol="v·τ·(1 − e^(−t/τ))",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(DragTerm(kind="drag", tau=0.5),),
+                field="tau",
+                values=(0.5, 0.8),
+                lifetime=3.0,
+            ),
+            shape=True,
+        ),
+        "wave_wider": CardSpec(
+            title="Ondular más ancho",
+            symbol="A × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.harmonic.amplitude", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "spin_faster": CardSpec(
+            title="Girar más rápido",
+            symbol="Ω × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.spin.omega", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "pursuit_sharper": CardSpec(
+            title="Perseguir más cerrado",
+            symbol="ω × 1,5",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.pursuit.turn", op="mul", values=(1.5,)
+            ),
+            shape=False,
+        ),
+        "charge_stronger": CardSpec(
+            title="Cargar más el punto",
+            symbol="q × 1,5",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.charge.charge", op="mul", values=(1.5,)
+            ),
+            shape=False,
+        ),
+        "grow": CardSpec(
+            title="Crecer al viajar",
+            symbol="s + c·t",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="payload.growth", op="add", values=(6.0, 10.0)
+            ),
+            shape=False,
+        ),
+        "trail": CardSpec(
+            title="Dejar un rastro",
+            symbol="· · ·",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="trail.gap", op="set", values=(0.15, 0.25)
+            ),
+            shape=True,
+        ),
+        "trail_denser": CardSpec(
+            title="Rastro más denso",
+            symbol="Δ × 0,8",
+            family="knob",
+            weapons=(),
+            change=KnobChange(kind="knob", field="trail.gap", op="mul", values=(0.8,)),
+            shape=False,
+        ),
+        "trail_longer": CardSpec(
+            title="Rastro más largo",
+            symbol="L × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="trail.lifetime", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "reach_longer": CardSpec(
+            title="Llegar más lejos",
+            symbol="alcance × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(kind="knob", field="reach", op="mul", values=(1.25,)),
             shape=False,
         ),
         "player_speed": CardSpec(

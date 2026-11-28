@@ -237,6 +237,47 @@ def test_balance_aparece_fuera_de_la_vista() -> None:
     assert BALANCE.spawning.distance - hexagon.radius > esquina
 
 
+# --- El choque con radio (V12) ---
+
+
+def hexagono_quieto(x: float, y: float) -> Enemy:
+    return Enemy(BALANCE.enemies["hexagon"], Vector2(x, y))
+
+
+def test_bala_que_crece_pega_lo_que_el_punto_no() -> None:
+    # Un tramo que pasa a 2 de la punta de arriba del hexágono (radio 24): el punto no
+    # lo toca, y una bala de radio 8 sí.
+    hexagono = hexagono_quieto(0, 0)
+    inicio, fin = Vector2(-50, 26), Vector2(50, 26)
+    assert hexagono.hit_by(inicio, fin) is None
+    assert hexagono.touched_by(inicio, fin, 8.0) is not None
+
+
+COORDENADA = st.floats(min_value=-60, max_value=60, allow_nan=False)
+
+
+@given(COORDENADA, COORDENADA, COORDENADA, COORDENADA)
+def test_radio_cero_es_hit_by(x0: float, y0: float, x1: float, y1: float) -> None:
+    # Borde: con radio 0 es el choque de siempre.
+    hexagono = hexagono_quieto(0, 0)
+    inicio, fin = Vector2(x0, y0), Vector2(x1, y1)
+    assert hexagono.touched_by(inicio, fin, 0.0) == hexagono.hit_by(inicio, fin)
+
+
+def test_radio_que_no_alcanza_no_pega() -> None:
+    # Negativo: a 6 de la punta, un radio de 4 no lo toca.
+    hexagono = hexagono_quieto(0, 0)
+    assert hexagono.touched_by(Vector2(-50, 30), Vector2(50, 30), 4.0) is None
+
+
+def test_el_circulo_se_toca_con_radio() -> None:
+    circulo = Enemy(BALANCE.enemies["circle"], Vector2())
+    radio = BALANCE.enemies["circle"].radius
+    tramo = (Vector2(-50, radio + 5), Vector2(50, radio + 5))
+    assert circulo.touched_by(*tramo, 0.0) is None
+    assert circulo.touched_by(*tramo, 8.0) is not None
+
+
 @pytest.mark.parametrize("nombre", sorted(BALANCE.enemies))
 def test_jugador_no_atraviesa_una_linea_en_un_paso(nombre: str) -> None:
     # Coherencia del balance: el contacto se revisa una vez por paso. Si el jugador y el

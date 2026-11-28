@@ -8,7 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pygame.math import Vector2
 
-from circlebh.balance import BALANCE, AdvanceTerm, WeaponSpec
+from circlebh.balance import BALANCE, AdvanceTerm, SpinTerm, WeaponSpec
 from circlebh.world.aim import aim_direction, intercept, ranked_target
 from circlebh.world.enemy import Enemy
 from circlebh.world.terms import offset_at
@@ -61,6 +61,19 @@ def test_curva_llega_al_quieto() -> None:
     assert min(llegadas) < 0.5
     # Y no sale derecho hacia él: la curva lo lleva.
     assert angulo_entre(u, objetivo) > 0.05
+
+
+def test_espiral_llega_al_quieto_despues_de_girar() -> None:
+    # V3: con giro, el disparo sale adelantado y le llega al enemigo después de girar.
+    espiral = replace(POINT, path=(*POINT.path, SpinTerm(kind="spin", omega=2.0)))
+    objetivo = Vector2(-100, 350)
+    u = aim_direction(espiral, Vector2(), objetivo, Vector2())
+    llegadas = [
+        donde_llega(espiral, Vector2(), u, paso / 600).distance_to(objetivo)
+        for paso in range(2000)
+    ]
+    assert min(llegadas) < 0.5
+    assert angulo_entre(u, objetivo) > 0.5
 
 
 HEXAGONO = BALANCE.enemies["hexagon"]

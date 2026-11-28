@@ -8,8 +8,34 @@ from circlebh.world.collisions import (
     closest_point_on_segment,
     crossing,
     segment_circle_entry,
+    segment_distance,
     segment_touches_circle,
 )
+
+# --- La distancia entre tramos (V12) ---
+
+
+def test_distancia_entre_tramos_que_se_cruzan_es_cero() -> None:
+    d, t = segment_distance(
+        Vector2(0, 0), Vector2(10, 0), Vector2(4, -5), Vector2(4, 5)
+    )
+    assert d == 0
+    assert t == pytest.approx(0.4)
+
+
+def test_distancia_entre_tramos_paralelos() -> None:
+    # Borde: paralelos a 3 de distancia; el más cercano es cualquier punto común.
+    d, _ = segment_distance(Vector2(0, 0), Vector2(10, 0), Vector2(2, 3), Vector2(6, 3))
+    assert d == pytest.approx(3.0)
+
+
+def test_distancia_a_un_tramo_que_no_alcanza() -> None:
+    # Negativo: la línea queda más allá del final del tramo, a 2 de su punta.
+    d, t = segment_distance(
+        Vector2(0, 0), Vector2(10, 0), Vector2(12, -5), Vector2(12, 5)
+    )
+    assert d == pytest.approx(2.0)
+    assert t == 1.0
 
 
 def test_circulos_que_se_tocan() -> None:

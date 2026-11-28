@@ -51,6 +51,35 @@ def closest_point_on_segment(p: Vector2, a: Vector2, b: Vector2) -> Vector2:
     return a + ab * min(1.0, max(0.0, u))
 
 
+def segment_distance(
+    p: Vector2, q: Vector2, a: Vector2, b: Vector2
+) -> tuple[float, float]:
+    """La distancia entre el tramo `p→q` y el segmento `ab`, y dónde está, como
+    fracción `t ∈ [0, 1]` del tramo, su punto más cercano (V12).
+
+    Si se cruzan, es 0 en el cruce. Si no, en el plano la distancia mínima entre dos
+    segmentos está siempre en un extremo de alguno: se toma la menor de las cuatro
+    distancias de un extremo al otro segmento.
+    """
+    t = crossing(p, q, a, b)
+    if t is not None:
+        return 0.0, t
+    pq = q - p
+    span = pq.length_squared()
+
+    def along(point: Vector2) -> float:
+        """La fracción del tramo `p→q` más cercana a `point`."""
+        return 0.0 if span == 0 else min(1.0, max(0.0, (point - p).dot(pq) / span))
+
+    candidates = [
+        (p.distance_to(closest_point_on_segment(p, a, b)), 0.0),
+        (q.distance_to(closest_point_on_segment(q, a, b)), 1.0),
+        (a.distance_to(p + pq * along(a)), along(a)),
+        (b.distance_to(p + pq * along(b)), along(b)),
+    ]
+    return min(candidates)
+
+
 def segment_touches_circle(
     a: Vector2, b: Vector2, center: Vector2, radius: float
 ) -> bool:

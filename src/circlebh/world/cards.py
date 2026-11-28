@@ -25,6 +25,7 @@ from circlebh.balance import (
     CardSpec,
     CopySpec,
     EndSpec,
+    EnemyAnchor,
     HitSpec,
     KnobChange,
     LevelUpSpec,
@@ -185,10 +186,36 @@ def _add(spec: WeaponSpec, change: AddChange, value: float) -> WeaponSpec:
 
 def _with_field[T](element: T, field: str, value: float) -> T:
     """`element` con su número `field` puesto en `value`, si lo tiene. Un entero queda
-    entero, redondeado."""
-    if not field or not hasattr(element, field):
+    entero, redondeado. `field` puede nombrar un número de una lista, como
+    `coefficients[2]`: el bumerán y la curva sortean solo su `c₂`."""
+    name, index = _split_index(field)
+    if not name or not hasattr(element, name):
         return element
-    return replace(element, **{field: _operate(getattr(element, field), "set", value)})  # type: ignore[type-var]
+    current = getattr(element, name)
+    if index is None:
+        new = _operate(current, "set", value)
+    elif index < len(current):
+        new = (*current[:index], float(value), *current[index + 1 :])
+    else:
+        return element
+    return replace(element, **{name: new})  # type: ignore[type-var]
+
+
+def _split_index(field: str) -> tuple[str, int | None]:
+    """`"coefficients[2]"` → `("coefficients", 2)`; `"k"` → `("k", None)`."""
+    name, bracket, rest = field.partition("[")
+    if not bracket:
+        return field, None
+    return name, int(rest.rstrip("]"))
+
+
+def _field_fits(element: object, field: str) -> bool:
+    """Si `field` nombra un número de `element`, o uno de sus listas de números."""
+    name, index = _split_index(field)
+    if index is None:
+        return _is_number_path(type(element), [name])
+    values = getattr(element, name, None)
+    return isinstance(values, tuple) and index < len(values)
 
 
 def _slot_of(value: object) -> str:
@@ -332,6 +359,10 @@ def check_cards(balance: Balance) -> None:
                 raise ValueError(
                     f"{where}.change.field: {change.field} no es un número del arma"
                 )
+            case SetChange(value=EnemyAnchor()):
+                raise ValueError(
+                    f"{where}.change.value: el ancla en el enemigo la pone orbit"
+                )
             case AddChange() | SetChange():
                 elements = (
                     change.elements
@@ -341,7 +372,7 @@ def check_cards(balance: Balance) -> None:
                 if not elements:
                     raise ValueError(f"{where}.change.elements: tiene que traer uno")
                 if change.field and not any(
-                    _is_number_path(type(e), [change.field]) for e in elements
+                    _field_fits(e, change.field) for e in elements
                 ):
                     raise ValueError(
                         f"{where}.change.field: {change.field} no es un número de"
@@ -380,7 +411,7 @@ def _values_with_effect(
                 if _improve_player(Offer(name, target, value), state, change) != state
             ]
     taken = state.taken[target]
-    if not _allowed(change, taken, cards):
+    if not _allowed(change, taken, cards, state.weapons[target]):
         return []
     mirrors = isinstance(change, AddChange) and any(
         isinstance(e, MirrorCopy) for e in change.elements
@@ -397,14 +428,29 @@ def _values_with_effect(
     ]
 
 
+STACKABLE = ("advance", "harmonic")
+"""Los `kind` que se suman al agregarse otra vez. Los demás crecen con su perilla."""
+
+
 def _allowed(
-    change: WeaponChange, taken: Sequence[Offer], cards: Mapping[str, CardSpec]
+    change: WeaponChange,
+    taken: Sequence[Offer],
+    cards: Mapping[str, CardSpec],
+    current: WeaponSpec,
 ) -> bool:
-    """Si `change` se puede tomar después de `taken`: lo que se excluye se elige una vez
-    por arma (decisión 6 de la spec del catálogo). Un `set` no se ofrece si otro ya puso
-    ese campo, y una perilla `set`, si otra ya puso ese número."""
+    """Si `change` se puede tomar después de `taken`, con el arma `current`:
+
+    - lo que se excluye se elige una vez por arma (decisión 6 de la spec del catálogo):
+      un `set` no se ofrece si otro ya puso ese campo, y una perilla `set`, si otra ya
+      puso ese número;
+    - un `add` de un `kind` que el arma ya tiene no se ofrece, salvo los que se suman
+      (`STACKABLE`): dos `pierce` serían un `count` mayor, y eso lo hace su perilla.
+    """
     before = [cards[offer.card].change for offer in taken]
     match change:
+        case AddChange(elements=elements):
+            present = {e.kind for where in LISTS for e in _get_path(current, where)}
+            return all(e.kind in STACKABLE or e.kind not in present for e in elements)
         case SetChange():
             slot = _slot_of(change.value)
             return all(

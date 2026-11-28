@@ -311,6 +311,40 @@ SCENARIOS: dict[str, Scenario] = {
             ),
         ),
         Scenario(
+            "viaja",
+            "El jugador quieto, sin morir, frente a un grupo de hexágonos. `f₁` es una"
+            " espiral que ondula, `f₂` va y vuelve, `f₃` persigue y `f₄` deja un rastro.",
+            pilot=False,
+            lethal=False,
+            crowd=12,
+            crowd_center=(260.0, 0.0),
+            crowd_spacing=70.0,
+            cards=(
+                ("spin", "f1", 3.0),
+                ("wave_normal", "f1", 12.0),
+                ("new_weapon", "f2", 0.0),
+                ("boomerang", "f2", -90.0),
+                ("new_weapon", "f3", 0.0),
+                ("pursuit", "f3", 3.0),
+                ("new_weapon", "f4", 0.0),
+                ("trail", "f4", 0.15),
+            ),
+        ),
+        Scenario(
+            "reverso",
+            "Como `mano`, con `f₁` ya en espiral que ondula y nace en `C₃`: la demo da"
+            " vuelta la primera tarjeta para ver su fórmula.",
+            pilot=False,
+            lethal=False,
+            orbs=ORB_ROW,
+            cards=(
+                ("spin", "f1", 3.0),
+                ("wave_normal", "f1", 12.0),
+                ("spread_rotated", "f1", 3.0),
+            ),
+            hand_moves=((0.6, "flip_up"), (2.4, "flip_down"), (2.8, "choose")),
+        ),
+        Scenario(
             "mano",
             "El jugador quieto, armado y sin morir, junta los cinco puntos y sube de"
             " nivel: el juego frena, se oscurece y suben tres tarjetas. La demo pasa"

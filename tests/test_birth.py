@@ -12,6 +12,7 @@ from circlebh.balance import (
     CentroidAim,
     CooldownCadence,
     FanSpread,
+    FollowAnchor,
     LastHitOrigin,
     MirrorCopy,
     MotionCadence,
@@ -168,6 +169,19 @@ def test_ninguna_cadencia_dispara_dos_veces_en_un_paso(cadencia: object) -> None
     # Negativo (foco 4): en el paso en que disparó, ninguna vuelve a disparar.
     corriendo = contexto(velocidad=Vector2(240, 0))
     assert not fires_now(cadencia, corriendo, 0)  # type: ignore[arg-type]
+
+
+def test_follow_apunta_con_velocidad_relativa() -> None:
+    # V6: si el enemigo va a tu misma velocidad, en tu marco está quieto: se le apunta
+    # derecho.
+    sigue = replace(POINT, anchor=FollowAnchor(kind="follow"))
+    objetivo = enemigo(0, 300)
+    objetivo.velocity = Vector2(200, 0)
+    u = aim_unit(
+        sigue, Vector2(), [objetivo], 0, BirthMemory(), frame_velocity=Vector2(200, 0)
+    )
+    assert u is not None
+    assert angulo(u) == pytest.approx(math.pi / 2)
 
 
 # --- El centro de masa (N9) ---

@@ -132,9 +132,12 @@ def spread_directions(
     rank: int,
     origin: Vector2,
     enemies: list[Enemy],
+    *,
+    frame_velocity: Vector2 | None = None,
 ) -> list[Vector2]:
     """Las direcciones de los puntos del disparo, a partir de `û` (N1, N2 y N3). La
-    primera es `û`, salvo con sectores, que solo disparan a los que tienen enemigo."""
+    primera es `û`, salvo con sectores, que solo disparan a los que tienen enemigo.
+    `frame_velocity` es la del marco de la bala, como en `aim_unit`."""
     match spec.birth.spread:
         case SingleSpread():
             return [Vector2(u)]
@@ -145,7 +148,8 @@ def spread_directions(
                 return [Vector2(u)]
             return [u.rotate_rad(width * (j / (n - 1) - 0.5)) for j in range(n)]
         case SectorsSpread(count=n):
-            return _sector_directions(spec, u, rank, n, origin, enemies)
+            frame = frame_velocity or Vector2()
+            return _sector_directions(spec, u, rank, n, origin, enemies, frame)
 
 
 def _sector_directions(
@@ -155,6 +159,7 @@ def _sector_directions(
     n: int,
     origin: Vector2,
     enemies: list[Enemy],
+    frame: Vector2,
 ) -> list[Vector2]:
     """Una dirección por sector con enemigos, hacia el más cercano del sector. El sector
     `j` está centrado en `θ₀ + 2πj/n + π/n·rank`, con `θ₀` el ángulo de `û`."""
@@ -173,7 +178,7 @@ def _sector_directions(
         ):
             nearest[sector] = enemy
     return [
-        aim_direction(spec, origin, enemy.position, enemy.velocity)
+        aim_direction(spec, origin, enemy.position, enemy.velocity - frame)
         for _, enemy in sorted(nearest.items())
     ]
 
@@ -184,6 +189,8 @@ def aim_unit(
     enemies: list[Enemy],
     rank: int,
     memory: BirthMemory,
+    *,
+    frame_velocity: Vector2 | None = None,
 ) -> Vector2 | None:
     """El `û` del disparo de `fₖ` (`rank = k − 1`) desde `origin`, o `None` si no
     dispara:
@@ -193,13 +200,18 @@ def aim_unit(
       el más cercano, o hacia `+x` sin enemigos: siempre dispara;
     - `centroid`: hacia el centro de masa de los apuntables a menos de `ρ`, con su
       velocidad media. Sin ninguno, o con el centro en `origin`, no dispara.
+
+    `frame_velocity` es la velocidad del marco en que vive la bala: la tuya con
+    `follow` (V6). Se apunta con la velocidad del objetivo relativa a ese marco.
     """
+    frame = frame_velocity or Vector2()
     match spec.birth.aim:
         case RankedAim(order=order):
             target = ranked_target(origin, enemies, rank, order)
             if target is None:
                 return None
-            return aim_direction(spec, origin, target.position, target.velocity)
+            velocity = target.velocity - frame
+            return aim_direction(spec, origin, target.position, velocity)
         case StepAim(angle=angle):
             if memory.last_angle is not None:
                 turned = memory.last_angle + angle
@@ -209,11 +221,15 @@ def aim_unit(
                 return Vector2(1, 0)
             return (nearest.position - origin).normalize()
         case CentroidAim(radius=radius):
-            return _centroid_unit(spec, origin, enemies, radius)
+            return _centroid_unit(spec, origin, enemies, radius, frame)
 
 
 def _centroid_unit(
-    spec: WeaponSpec, origin: Vector2, enemies: list[Enemy], radius: float
+    spec: WeaponSpec,
+    origin: Vector2,
+    enemies: list[Enemy],
+    radius: float,
+    frame: Vector2,
 ) -> Vector2 | None:
     """Hacia el centro de masa de los apuntables a menos de `radius` de `origin`."""
     group = [
@@ -227,4 +243,4 @@ def _centroid_unit(
     if center.distance_squared_to(origin) == 0:
         return None
     velocity = sum((e.velocity for e in group), Vector2()) / len(group)
-    return aim_direction(spec, origin, center, velocity)
+    return aim_direction(spec, origin, center, velocity - frame)

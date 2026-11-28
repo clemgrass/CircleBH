@@ -1258,6 +1258,417 @@
       },
       "shape": false
     },
+    "wave_normal": {
+      "title": "Ondular",
+      "symbol": "A·sin(kt)·n̂",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "harmonic",
+            "axis": "normal",
+            "amplitude": 30.0,
+            "k": 8.0,
+            "phase": 0.0
+          }
+        ],
+        "field": "k",
+        "values": [
+          8.0,
+          12.0,
+          16.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "wave_along": {
+      "title": "Avanzar a tirones",
+      "symbol": "A·sin(kt)·û",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "harmonic",
+            "axis": "along",
+            "amplitude": 40.0,
+            "k": 8.0,
+            "phase": 0.0
+          }
+        ],
+        "field": "k",
+        "values": [
+          8.0,
+          12.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "spin": {
+      "title": "Girar",
+      "symbol": "R(Ωt)",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "spin",
+            "omega": 2.0
+          }
+        ],
+        "field": "omega",
+        "values": [
+          2.0,
+          3.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "derive": {
+      "title": "Derivar",
+      "symbol": "d/dt",
+      "family": "operator",
+      "weapons": [],
+      "change": {
+        "kind": "operator",
+        "operator": "derive",
+        "lifetime": 3.0
+      },
+      "shape": true
+    },
+    "integrate": {
+      "title": "Integrar",
+      "symbol": "∫dt",
+      "family": "operator",
+      "weapons": [],
+      "change": {
+        "kind": "operator",
+        "operator": "integrate",
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "anchor_follow": {
+      "title": "Anclar a ti",
+      "symbol": "p₀ = @(t)",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "follow"
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "boomerang": {
+      "title": "Ir y volver",
+      "symbol": "− c·t²·û",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "advance",
+            "axis": "along",
+            "coefficients": [
+              0.0,
+              0.0,
+              -60.0
+            ]
+          }
+        ],
+        "field": "coefficients[2]",
+        "values": [
+          -60.0,
+          -90.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "loop": {
+      "title": "Hacer rulos",
+      "symbol": "R·(−sin kt, 1 − cos kt)",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "harmonic",
+            "axis": "along",
+            "amplitude": 30.0,
+            "k": 14.0,
+            "phase": 3.141592653589793
+          },
+          {
+            "kind": "harmonic",
+            "axis": "normal",
+            "amplitude": 30.0,
+            "k": 14.0,
+            "phase": -1.5707963267948966
+          },
+          {
+            "kind": "advance",
+            "axis": "normal",
+            "coefficients": [
+              30.0
+            ]
+          }
+        ],
+        "field": "k",
+        "values": [
+          14.0,
+          20.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "curve": {
+      "title": "Curvar",
+      "symbol": "c·t²·n̂",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "advance",
+            "axis": "normal",
+            "coefficients": [
+              0.0,
+              0.0,
+              60.0
+            ]
+          }
+        ],
+        "field": "coefficients[2]",
+        "values": [
+          60.0,
+          -60.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "pursuit": {
+      "title": "Perseguir",
+      "symbol": "ω ≤ ωmáx",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "pursuit",
+            "turn": 2.0
+          }
+        ],
+        "field": "turn",
+        "values": [
+          2.0,
+          3.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "charge": {
+      "title": "Cargar el punto",
+      "symbol": "q",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "charge",
+            "charge": -3.0
+          }
+        ],
+        "field": "charge",
+        "values": [
+          -3.0,
+          -5.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "drag": {
+      "title": "Frenar",
+      "symbol": "v·τ·(1 − e^(−t/τ))",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "drag",
+            "tau": 0.5
+          }
+        ],
+        "field": "tau",
+        "values": [
+          0.5,
+          0.8
+        ],
+        "lifetime": 3.0
+      },
+      "shape": true
+    },
+    "wave_wider": {
+      "title": "Ondular más ancho",
+      "symbol": "A × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "path.harmonic.amplitude",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "spin_faster": {
+      "title": "Girar más rápido",
+      "symbol": "Ω × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "path.spin.omega",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "pursuit_sharper": {
+      "title": "Perseguir más cerrado",
+      "symbol": "ω × 1,5",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "path.pursuit.turn",
+        "op": "mul",
+        "values": [
+          1.5
+        ]
+      },
+      "shape": false
+    },
+    "charge_stronger": {
+      "title": "Cargar más el punto",
+      "symbol": "q × 1,5",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "path.charge.charge",
+        "op": "mul",
+        "values": [
+          1.5
+        ]
+      },
+      "shape": false
+    },
+    "grow": {
+      "title": "Crecer al viajar",
+      "symbol": "s + c·t",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "payload.growth",
+        "op": "add",
+        "values": [
+          6.0,
+          10.0
+        ]
+      },
+      "shape": false
+    },
+    "trail": {
+      "title": "Dejar un rastro",
+      "symbol": "· · ·",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "trail.gap",
+        "op": "set",
+        "values": [
+          0.15,
+          0.25
+        ]
+      },
+      "shape": true
+    },
+    "trail_denser": {
+      "title": "Rastro más denso",
+      "symbol": "Δ × 0,8",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "trail.gap",
+        "op": "mul",
+        "values": [
+          0.8
+        ]
+      },
+      "shape": false
+    },
+    "trail_longer": {
+      "title": "Rastro más largo",
+      "symbol": "L × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "trail.lifetime",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "reach_longer": {
+      "title": "Llegar más lejos",
+      "symbol": "alcance × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "reach",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
     "player_speed": {
       "title": "Moverte más rápido",
       "symbol": "speed × 1,1",

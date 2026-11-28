@@ -21,6 +21,8 @@ from circlebh.balance import (
     Balance,
     CardSpec,
     CooldownCadence,
+    EnemyAnchor,
+    HarmonicTerm,
     KnobChange,
     LevelUpSpec,
     MirrorCopy,
@@ -30,6 +32,7 @@ from circlebh.balance import (
     RotatedSpread,
     SetChange,
     SetValue,
+    SpinTerm,
     WeaponSpec,
 )
 from circlebh.pilot import choose_at_random, pilot_intent
@@ -221,7 +224,7 @@ def test_derivar_e_integrar_se_cancelan(base: WeaponSpec) -> None:
         assert tomar(estado, CATALOGO_DE_PRUEBA, *ofertas).weapons["a"] == base
 
 
-def test_dos_armonicos_iguales_quedan_dos() -> None:
+def test_dos_terminos_iguales_quedan_dos() -> None:
     # Foco 1: una tarjeta tomada dos veces suma dos elementos iguales.
     nuevo = tomar(equipo("a"), CATALOGO_DE_PRUEBA, *[Offer("curva", "a", 0.0)] * 2)
     curvas = [t for t in nuevo.weapons["a"].path if t.axis == "normal"]
@@ -262,6 +265,24 @@ def test_reparto_elegido_no_ofrece_otro() -> None:
     assert available(elegida, cartas, MANO, set()) == []
 
 
+def test_add_reemplaza_un_coeficiente_por_semilla() -> None:
+    # V7 y V9: la semilla sortea solo `c₂`, con `field = "coefficients[2]"`.
+    curva = agregar(
+        avance("normal", 0.0, 0.0, 60.0), field="coefficients[2]", values=(60.0, -60.0)
+    )
+    nuevo = apply(Offer("curva", "a", -60.0), equipo("a"), {"curva": curva})
+    assert avance("normal", 0.0, 0.0, -60.0) in nuevo.weapons["a"].path
+
+
+def test_rechaza_un_indice_fuera_de_los_coeficientes() -> None:
+    # Negativo: `coefficients[5]` no existe en una plantilla de tres.
+    mala = agregar(
+        avance("normal", 0.0, 0.0, 60.0), field="coefficients[5]", values=(1.0,)
+    )
+    with pytest.raises(ValueError, match=r"cards\.mala\.change\.field"):
+        check_cards(replace(BALANCE, cards={"mala": mala}))
+
+
 def test_set_reemplaza_su_numero_por_semilla() -> None:
     cartas = {"cada": poner(CooldownCadence(kind="cooldown", seconds=1.0), "seconds")}
     nuevo = apply(Offer("cada", "a", 0.3), equipo("a"), cartas)
@@ -286,6 +307,30 @@ def test_reflejo_con_curva_se_ofrece() -> None:
     curva = replace(PUNTO, path=(*PUNTO.path, avance("normal", 0.0, 0.0, 40.0)))
     cartas = {"reflejo": agregar(MirrorCopy(kind="mirror"))}
     assert available(equipo("a", base=curva), cartas, MANO, set()) == [("reflejo", "a")]
+
+
+def test_derivar_pone_duracion() -> None:
+    # Foco 4: la mina no llega al alcance, así que `d/dt` deja una duración si no
+    # había, y no cambia la que ya había.
+    cartas = {
+        "derivar": replace(
+            operador("derive"), change=OperatorChange("operator", "derive", 3.0)
+        )
+    }
+    mina = apply(Offer("derivar", "a", 0.0), equipo("a"), cartas)
+    assert mina.weapons["a"].lifetime == 3.0
+    con_duracion = equipo("a", base=replace(PUNTO, lifetime=2.0))
+    assert (
+        apply(Offer("derivar", "a", 0.0), con_duracion, cartas).weapons["a"].lifetime
+        == 2.0
+    )
+
+
+def test_operador_sin_avance_no_se_ofrece() -> None:
+    # Negativo: sin avance, derivar e integrar no cambian nada.
+    quieto = replace(PUNTO, path=(avance("along"),), lifetime=1.0)
+    cartas = {"derivar": operador("derive"), "integrar": operador("integrate")}
+    assert available(equipo("a", base=quieto), cartas, MANO, set()) == []
 
 
 def test_tarjeta_del_jugador_cambia_su_spec() -> None:
@@ -452,6 +497,29 @@ def test_rechaza_tarjeta_sin_valores() -> None:
     )
     with pytest.raises(ValueError, match=r"cards\.mala\.change\.values"):
         check_cards(balance)
+
+
+def test_add_de_un_kind_que_ya_esta_no_se_ofrece() -> None:
+    # Negativo: un segundo giro sería un `Ω` mayor, y eso lo hace su perilla.
+    girar = agregar(SpinTerm(kind="spin", omega=2.0))
+    cartas = {"girar": girar}
+    elegida = apply(Offer("girar", "a", 0.0), equipo("a"), cartas)
+    assert available(equipo("a"), cartas, MANO, set()) == [("girar", "a")]
+    assert available(elegida, cartas, MANO, set()) == []
+
+
+def test_avance_y_armonico_se_suman() -> None:
+    # Borde: dos armónicos o dos avances sí se suman.
+    cartas = {"onda": agregar(HarmonicTerm("harmonic", "normal", 30.0, 8.0, 0.0))}
+    elegida = apply(Offer("onda", "a", 0.0), equipo("a"), cartas)
+    assert available(elegida, cartas, MANO, set()) == [("onda", "a")]
+
+
+def test_rechaza_set_del_ancla_en_el_enemigo() -> None:
+    # Negativo: el ancla en el enemigo solo la pone `orbit` al pegar (P8).
+    mala = poner(EnemyAnchor(kind="enemy"))
+    with pytest.raises(ValueError, match=r"cards\.mala\.change\.value"):
+        check_cards(replace(BALANCE, cards={"mala": mala}))
 
 
 def test_las_tarjetas_del_balance_pasan_el_chequeo() -> None:
