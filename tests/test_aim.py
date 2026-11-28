@@ -9,7 +9,8 @@ from hypothesis import strategies as st
 from pygame.math import Vector2
 
 from circlebh.balance import BALANCE, AdvanceTerm, WeaponSpec
-from circlebh.world.aim import aim_direction, intercept
+from circlebh.world.aim import aim_direction, intercept, ranked_target
+from circlebh.world.enemy import Enemy
 from circlebh.world.terms import offset_at
 
 POINT = BALANCE.weapon
@@ -60,6 +61,41 @@ def test_curva_llega_al_quieto() -> None:
     assert min(llegadas) < 0.5
     # Y no sale derecho hacia él: la curva lo lleva.
     assert angulo_entre(u, objetivo) > 0.05
+
+
+HEXAGONO = BALANCE.enemies["hexagon"]
+
+
+def enemigo(x: float, y: float, **cambios: object) -> Enemy:
+    return Enemy(replace(HEXAGONO, **cambios), Vector2(x, y))  # type: ignore[arg-type]
+
+
+def test_farthest_apunta_al_mas_lejano() -> None:
+    # N8: `f₁` toma el primero del orden al revés, y `f₂` el segundo.
+    cerca, medio, lejos = enemigo(100, 0), enemigo(0, 200), enemigo(-300, 0)
+    enemigos = [cerca, lejos, medio]
+    assert ranked_target(Vector2(), enemigos, 0, "farthest") is lejos
+    assert ranked_target(Vector2(), enemigos, 1, "farthest") is medio
+
+
+def test_most_lines_empata_por_distancia() -> None:
+    # Borde: los dos tienen todas sus líneas; gana el más cercano. El herido va último.
+    herido, lejos, cerca = enemigo(50, 0), enemigo(0, 300), enemigo(0, 100)
+    herido.remove_edge(0)
+    enemigos = [herido, lejos, cerca]
+    objetivos = [ranked_target(Vector2(), enemigos, k, "most_lines") for k in range(3)]
+    assert objetivos == [cerca, lejos, herido]
+
+
+def test_threat_apunta_al_mas_peligroso() -> None:
+    manso, bravo = enemigo(100, 0, threat=1.0), enemigo(400, 0, threat=3.0)
+    assert ranked_target(Vector2(), [manso, bravo], 0, "threat") is bravo
+
+
+def test_orden_sin_enemigos_no_hay_objetivo() -> None:
+    # Negativo: con cualquier orden, sin apuntables no hay a quién.
+    for orden in ("nearest", "farthest", "most_lines", "threat"):
+        assert ranked_target(Vector2(), [], 0, orden) is None  # type: ignore[arg-type]
 
 
 def test_mina_que_no_llega_apunta_a_donde_esta() -> None:

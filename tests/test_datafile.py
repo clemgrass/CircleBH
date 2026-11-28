@@ -208,6 +208,24 @@ def test_kind_se_revisa_antes_que_los_campos() -> None:
     assert "lone" in error.reason
 
 
+type _LoneAlias = _Lone
+type _Mixed = _LoneAlias | _Pattern
+
+
+@dataclass(frozen=True)
+class _MixedHolder:
+    item: _Mixed
+
+
+def test_union_de_alias_se_aplana() -> None:
+    # `type SetValue = AimSpec | CadenceSpec`: una unión de alias es la unión de lo que
+    # nombran (ADR 0034).
+    cargado = load(_MixedHolder, {"item": {"kind": "lone", "size": 2}})
+    assert cargado == _MixedHolder(item=_Lone(kind="lone", size=2.0))
+    otro = load(_MixedHolder, {"item": {"kind": "coulomb"}})
+    assert otro == _MixedHolder(item=_Coulomb())
+
+
 def test_patron_sin_kind_nombra_la_ruta() -> None:
     error = falla_en(_Holder, {"patterns": [{"strength": 1}]})
     assert error.field == "patterns[0].kind"

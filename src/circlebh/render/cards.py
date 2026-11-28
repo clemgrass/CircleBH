@@ -23,15 +23,26 @@ from pygame.math import Vector2
 
 from circlebh.balance import (
     CardSpec,
-    KnobChange,
+    CentroidAim,
+    FanSpread,
+    LastHitOrigin,
+    MirrorCopy,
+    MotionCadence,
     NewWeaponChange,
+    ParallelCopy,
     PlayerChange,
     PlayerSpec,
+    RankedAim,
+    RhythmCadence,
+    RotatedSpread,
+    SectorsSpread,
+    StepAim,
     WeaponSpec,
 )
 from circlebh.datafile import Json, dump
 from circlebh.render.palette import Palette
 from circlebh.viewport import Viewport
+from circlebh.world.birth import copy_variants, shot_interval, spread_directions
 from circlebh.world.cards import Loadout, apply
 from circlebh.world.game import World
 from circlebh.world.terms import offset_at
@@ -117,6 +128,8 @@ class CardView:
     """El jugador como quedaría."""
     changes: tuple[Change, ...]
     """Lo que cambia, para el reverso."""
+    bar_seconds: float
+    """Cuánto dura un compás: la miniatura del arma al ritmo dispara con él."""
 
 
 @dataclass(frozen=True)
@@ -150,20 +163,21 @@ class HandPose:
 def card_views(world: World) -> list[CardView]:
     """Lo que muestra cada tarjeta de la mano de `world`, con la tarjeta puesta."""
     before = world.loadout
+    bar = 4 * 60 / world.balance.director.bpm
     views = []
     for offer in world.hand:
         spec = world.balance.cards[offer.card]
         after = apply(offer, before, world.balance.cards)
         if isinstance(spec.change, PlayerChange):
             changes = _diff(_player_numbers(before), _player_numbers(after))
-            views.append(CardView(spec, None, "", after.player, changes))
+            views.append(CardView(spec, None, "", after.player, changes, bar))
             continue
         weapon = after.weapons[offer.weapon]
         old = before.weapons.get(offer.weapon)
         changes = () if old is None else _diff(dump(old), dump(weapon))
         # "f2" se lee `f₂`.
         label = offer.weapon.translate(SUBSCRIPTS)
-        views.append(CardView(spec, weapon, label, after.player, changes))
+        views.append(CardView(spec, weapon, label, after.player, changes, bar))
     return views
 
 
@@ -263,7 +277,9 @@ def _draw_front(
     pad = viewport.width(20)
     box = pygame.Rect(pad, round(h * 0.5), w - 2 * pad, round(h * 0.44))
     if view.weapon is not None:
-        _draw_weapon_preview(surface, box, view.weapon, viewport, time, palette)
+        _draw_weapon_preview(
+            surface, box, view.weapon, viewport, time, palette, view.bar_seconds
+        )
         label = font(viewport.width(22)).render(view.label, True, fg)
         surface.blit(label, box.topleft)
     else:
@@ -279,10 +295,14 @@ def _draw_back(
     match view.spec.change:
         case PlayerChange(field=field):
             formula = PLAYER_FORMULAS[field]
-        case KnobChange() | NewWeaponChange():
+            birth = ""
+        case _:
             assert view.weapon is not None
             formula = weapon_formula(view.weapon, view.label)
+            birth = birth_formula(view.weapon)
     _centered(surface, formula, 20, 0.24, viewport, fg)
+    if birth:
+        _centered(surface, birth, 16, 0.32, viewport, fg)
     y = 0.42
     for change in view.changes:
         _draw_change(surface, change, y, viewport, palette)
@@ -335,27 +355,54 @@ def _draw_weapon_preview(
     viewport: Viewport,
     time: float,
     palette: Palette,
+    bar_seconds: float,
 ) -> None:
-    """El arma disparando sola hacia la derecha, sin enemigos, con el mismo camino que
-    en el plano (`world/terms.py`). El alcance llena la caja."""
-    origin = Vector2(box.left + viewport.width(8), box.centery)
-    scale = (box.width - viewport.width(16)) / spec.reach
+    """El arma disparando sola, sin enemigos, con el mismo camino, reparto y copias que
+    en el plano (`world/birth.py` y `world/terms.py`). Si dispara solo hacia adelante,
+    nace a la izquierda y el alcance llena la caja; si dispara a la vuelta, nace al
+    centro. Los sectores se dibujan como si cada uno tuviera su enemigo."""
+    directions = _preview_directions(spec)
+    surround = isinstance(spec.birth.aim, StepAim) or any(u.x < 0 for u in directions)
+    if surround:
+        origin = Vector2(box.center)
+        scale = (min(box.width, box.height) / 2 - viewport.width(8)) / spec.reach
+    else:
+        origin = Vector2(box.left + viewport.width(8), box.centery)
+        scale = (box.width - viewport.width(16)) / spec.reach
     dot = max(2, viewport.width(3))
     pygame.draw.circle(surface, palette.foreground, origin, max(3, viewport.width(6)))
-    cooldown = spec.birth.cadence.seconds
-    shot = math.floor(time / cooldown)
+    interval = shot_interval(spec.birth.cadence, bar_seconds)
+    step = spec.birth.aim.angle if isinstance(spec.birth.aim, StepAim) else 0.0
+    variants = copy_variants(spec.birth.copies)
+    shot = math.floor(time / interval)
     for k in range(shot, -1, -1):
-        age = time - k * cooldown
+        age = time - k * interval
         lifetime_over = spec.lifetime > 0 and age >= spec.lifetime
         if age > PREVIEW_SECONDS or lifetime_over:
             break
         offset = offset_at(spec, age)
         if offset.length() >= spec.reach:
             continue
-        # La Y del plano va hacia arriba; la de la pantalla, hacia abajo.
-        point = origin + Vector2(offset.x, -offset.y) * scale
-        if box.collidepoint(point):
-            pygame.draw.circle(surface, palette.foreground, point, dot)
+        for u in directions:
+            turned = u.rotate_rad(step * k)
+            normal = Vector2(-turned.y, turned.x)
+            for shift, mirrored in variants:
+                y = -offset.y if mirrored else offset.y
+                local = turned * offset.x + normal * (y + shift)
+                # La Y del plano va hacia arriba; la de la pantalla, hacia abajo.
+                point = origin + Vector2(local.x, -local.y) * scale
+                if box.collidepoint(point):
+                    pygame.draw.circle(surface, palette.foreground, point, dot)
+
+
+def _preview_directions(spec: WeaponSpec) -> list[Vector2]:
+    """Las direcciones de un disparo hacia `+x`, sin enemigos. Los sectores, como si
+    cada uno tuviera un enemigo en su centro."""
+    spread = spec.birth.spread
+    if isinstance(spread, SectorsSpread):
+        n = max(1, spread.count)
+        return [Vector2(1, 0).rotate_rad(math.tau * j / n) for j in range(n)]
+    return spread_directions(spec, Vector2(1, 0), 0, Vector2(), [])
 
 
 def _draw_player_preview(
@@ -403,6 +450,51 @@ def weapon_formula(spec: WeaponSpec, name: str) -> str:
         elif parts:
             terms.append(f"({' + '.join(parts)})·{unit}")
     return f"{name}(t) = p₀ + " + " + ".join(terms) if terms else f"{name}(t) = p₀"
+
+
+def birth_formula(spec: WeaponSpec) -> str:
+    """Cómo nace el arma, en una línea, con solo lo que no es el punto de la base:
+    `Nace: C₃ · ψ = 137,5° · ± 12·n̂`. Vacío si nace como el punto. Tektur no trae
+    `ₙ` ni `‖`: los números van como subíndices de cifras."""
+    birth = spec.birth
+    parts: list[str] = []
+    match birth.aim:
+        case RankedAim(order=order) if order != "nearest":
+            parts.append(ORDER_NAMES[order])
+        case StepAim(angle=angle):
+            parts.append(f"ψ = {number(math.degrees(angle))}°")
+        case CentroidAim(radius=radius):
+            parts.append(f"centro de masa, ρ = {number(radius)}")
+    match birth.cadence:
+        case RhythmCadence(hits=hits):
+            parts.append(f"E({hits}, 16)")
+        case MotionCadence(rate=rate):
+            sign = "+" if rate >= 0 else "−"
+            parts.append(f"cooldown·(1 {sign} {number(abs(rate))}·s)")
+    if isinstance(birth.origin, LastHitOrigin):
+        parts.append("nace en el último golpe")
+    match birth.spread:
+        case RotatedSpread(count=n):
+            parts.append(f"C{_sub(n)}")
+        case SectorsSpread(count=n):
+            parts.append(f"C{_sub(n)} por sectores")
+        case FanSpread(count=n):
+            parts.append(f"abanico de {n}")
+    for copy in birth.copies:
+        match copy:
+            case ParallelCopy(distance=d):
+                parts.append(f"± {number(d)}·n̂")
+            case MirrorCopy():
+                parts.append("reflejo")
+    return "Nace: " + " · ".join(parts) if parts else ""
+
+
+ORDER_NAMES = {
+    "farthest": "al más lejano",
+    "most_lines": "al de más líneas",
+    "threat": "al más peligroso",
+}
+"""Cómo se lee cada orden del objetivo (N8)."""
 
 
 SUPERSCRIPTS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")

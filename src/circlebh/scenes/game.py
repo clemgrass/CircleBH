@@ -31,6 +31,7 @@ from circlebh.scenes.scenarios import SCENARIOS, Scenario
 from circlebh.seeds import next_seed
 from circlebh.settings import Settings
 from circlebh.viewport import Viewport, camera_center
+from circlebh.world.cards import Offer
 from circlebh.world.clock import STEP
 from circlebh.world.director import bar_at, start_from
 from circlebh.world.enemy import Enemy
@@ -175,6 +176,8 @@ class GameScene:
             self.world.enemies.append(guest)
         if demo is not None:
             self.world.orbs += [Orb(Vector2(x, y), value) for x, y, value in demo.orbs]
+            for card, weapon, value in demo.cards:
+                self.world.take(Offer(card, weapon, value))
         self.hand = HandScene(
             demo=demo is not None,
             # La demo elige con una `Random` propia, sembrada con la semilla de la

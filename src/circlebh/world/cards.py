@@ -28,6 +28,7 @@ from circlebh.balance import (
     HitSpec,
     KnobChange,
     LevelUpSpec,
+    MirrorCopy,
     NewWeaponChange,
     OperatorChange,
     OriginSpec,
@@ -38,7 +39,7 @@ from circlebh.balance import (
     SpreadSpec,
     WeaponSpec,
 )
-from circlebh.world.terms import derive, integrate
+from circlebh.world.terms import derive, has_normal_part, integrate
 
 type WeaponChange = KnobChange | AddChange | SetChange | OperatorChange
 """Lo que cambia un arma que ya tienes."""
@@ -380,6 +381,12 @@ def _values_with_effect(
             ]
     taken = state.taken[target]
     if not _allowed(change, taken, cards):
+        return []
+    mirrors = isinstance(change, AddChange) and any(
+        isinstance(e, MirrorCopy) for e in change.elements
+    )
+    if mirrors and not has_normal_part(state.weapons[target]):
+        # N5: sin nada que se aparte de `û`, la copia reflejada coincide.
         return []
     values = change.values if not isinstance(change, OperatorChange) else (0.0,)
     current = state.weapons[target]

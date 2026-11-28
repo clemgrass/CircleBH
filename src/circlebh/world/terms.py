@@ -60,6 +60,13 @@ def has_advance(spec: WeaponSpec) -> bool:
     return any(any(term.coefficients) for term in spec.path)
 
 
+def has_normal_part(spec: WeaponSpec) -> bool:
+    """Si el camino se aparta de `û`: algún término por la normal, o un giro. Sin eso,
+    una copia reflejada coincide con la original (N5)."""
+    normal = any(term.axis == "normal" and any(term.coefficients) for term in spec.path)
+    return normal or turning(spec) != 0
+
+
 def derive(spec: WeaponSpec) -> WeaponSpec:
     """`d/dt` sobre cada avance, por `τ` para que siga siendo un largo:
     `c'ᵢ₋₁ = τ·i·cᵢ`. `c₀` se pierde (ADR 0029, M3)."""

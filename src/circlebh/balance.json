@@ -870,6 +870,394 @@
       },
       "shape": false
     },
+    "spread_rotated": {
+      "title": "Repartir en la vuelta",
+      "symbol": "R(2π/n)",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "rotated",
+          "count": 2
+        },
+        "field": "count",
+        "values": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "spread_sectors": {
+      "title": "Un disparo por sector",
+      "symbol": "2π/n por sector",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "sectors",
+          "count": 3
+        },
+        "field": "count",
+        "values": [
+          3.0,
+          4.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "spread_fan": {
+      "title": "Abrir en abanico",
+      "symbol": "α/(n − 1)",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "fan",
+          "count": 3,
+          "width": 0.6
+        },
+        "field": "count",
+        "values": [
+          3.0,
+          5.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "copy_parallel": {
+      "title": "Disparar en paralelo",
+      "symbol": "± d·n̂",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "parallel",
+            "distance": 12.0
+          }
+        ],
+        "field": "distance",
+        "values": [
+          12.0,
+          16.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "copy_mirror": {
+      "title": "Reflejar",
+      "symbol": "y → −y",
+      "family": "term",
+      "weapons": [],
+      "change": {
+        "kind": "add",
+        "elements": [
+          {
+            "kind": "mirror"
+          }
+        ],
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "aim_step": {
+      "title": "Girar cada disparo",
+      "symbol": "θ + ψ",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "step",
+          "angle": 2.399963229728653
+        },
+        "field": "angle",
+        "values": [
+          2.399963229728653,
+          2.5132741228718345,
+          2.356194490192345
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "aim_farthest": {
+      "title": "Apuntar al más lejano",
+      "symbol": "máx |d|",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "ranked",
+          "order": "farthest"
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "aim_lines": {
+      "title": "Apuntar al más entero",
+      "symbol": "máx líneas",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "ranked",
+          "order": "most_lines"
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "aim_threat": {
+      "title": "Apuntar al más peligroso",
+      "symbol": "máx threat",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "ranked",
+          "order": "threat"
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "aim_centroid": {
+      "title": "Apuntar al medio del grupo",
+      "symbol": "Σp / N",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "centroid",
+          "radius": 200.0
+        },
+        "field": "radius",
+        "values": [
+          200.0,
+          300.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "cadence_moving": {
+      "title": "Disparar al moverte",
+      "symbol": "cooldown·(1 − s/2)",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "motion",
+          "seconds": 0.6,
+          "rate": -0.5
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "cadence_still": {
+      "title": "Disparar quieto",
+      "symbol": "cooldown·(1 + s)",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "motion",
+          "seconds": 0.4,
+          "rate": 1.0
+        },
+        "field": "",
+        "values": [
+          0.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "cadence_rhythm": {
+      "title": "Disparar al ritmo",
+      "symbol": "E(k, 16)",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "rhythm",
+          "hits": 4
+        },
+        "field": "hits",
+        "values": [
+          4.0,
+          5.0,
+          7.0
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "origin_last_hit": {
+      "title": "Nacer en el último golpe",
+      "symbol": "p₀ ← golpe",
+      "family": "rule",
+      "weapons": [],
+      "change": {
+        "kind": "set",
+        "value": {
+          "kind": "last_hit",
+          "window": 0.8
+        },
+        "field": "window",
+        "values": [
+          0.8,
+          1.2
+        ],
+        "lifetime": 0.0
+      },
+      "shape": true
+    },
+    "rotated_more": {
+      "title": "Una copia más",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.spread.rotated.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "sectors_more": {
+      "title": "Un sector más",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.spread.sectors.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "fan_more": {
+      "title": "Un punto más en el abanico",
+      "symbol": "n + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.spread.fan.count",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
+    "fan_wider": {
+      "title": "Abrir más el abanico",
+      "symbol": "α × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.spread.fan.width",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "parallel_wider": {
+      "title": "Separar los rieles",
+      "symbol": "d × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.copies.parallel.distance",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "centroid_wider": {
+      "title": "Mirar más lejos",
+      "symbol": "ρ × 1,25",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.aim.centroid.radius",
+        "op": "mul",
+        "values": [
+          1.25
+        ]
+      },
+      "shape": false
+    },
+    "rhythm_more": {
+      "title": "Un golpe más en el compás",
+      "symbol": "k + 1",
+      "family": "knob",
+      "weapons": [],
+      "change": {
+        "kind": "knob",
+        "field": "birth.cadence.rhythm.hits",
+        "op": "add",
+        "values": [
+          1.0
+        ]
+      },
+      "shape": false
+    },
     "player_speed": {
       "title": "Moverte más rápido",
       "symbol": "speed × 1,1",

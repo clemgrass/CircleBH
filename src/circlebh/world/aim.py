@@ -7,6 +7,7 @@ un camino recto da lo mismo que `intercept` (decisión 55).
 
 import math
 from collections.abc import Callable
+from typing import Literal
 
 from pygame.math import Vector2
 
@@ -97,11 +98,24 @@ def intercept(
     return target + velocity * min(times)
 
 
-def ranked_target(origin: Vector2, enemies: list[Enemy], rank: int) -> Enemy | None:
+type Order = Literal["nearest", "farthest", "most_lines", "threat"]
+"""La clave con que se ordenan los enemigos para `fₖ` (N8)."""
+
+
+def ranked_target(
+    origin: Vector2, enemies: list[Enemy], rank: int, order: Order = "nearest"
+) -> Enemy | None:
     """El enemigo al que apunta el arma de rango `rank` (`fₖ`, con `rank = k − 1`): el
-    de índice `rank mod n` entre los `n` que se pueden apuntar, del centro más cercano
-    a `origin` al más lejano (ADR 0033). Si empatan, va primero el primero de la lista.
-    Sin ninguno, `None`.
+    de índice `rank mod n` entre los `n` que se pueden apuntar, ordenados por `order`
+    (ADR 0033 y N8). Sin ninguno, `None`.
+
+    - `nearest`: del centro más cercano a `origin` al más lejano;
+    - `farthest`: al revés;
+    - `most_lines`: del que tiene más líneas al que tiene menos;
+    - `threat`: del de mayor `threat` al de menor.
+
+    Con `most_lines` y `threat`, los empates van por distancia. Si todavía empatan, va
+    primero el primero de la lista.
 
     La cuenta da la vuelta: con 2 enemigos y 4 armas, `f₃` vuelve al más cercano y `f₄`
     al segundo. Se cuenta con los que se pueden apuntar en este paso, así que un enemigo
@@ -119,13 +133,34 @@ def ranked_target(origin: Vector2, enemies: list[Enemy], rank: int) -> Enemy | N
     igualdad de `Vector2` tiene una tolerancia de 1e-6. La distancia al cuadrado es el
     largo al cuadrado de la dirección del disparo: si no es 0, se puede normalizar.
     """
-    targets = [
+    targets = targetable(origin, enemies)
+    if not targets:
+        return None
+    # El orden de Python es estable: deja a los empatados en el orden de la lista.
+    targets.sort(key=lambda enemy: _order_key(enemy, origin, order))
+    return targets[rank % len(targets)]
+
+
+def targetable(origin: Vector2, enemies: list[Enemy]) -> list[Enemy]:
+    """Los enemigos que un arma puede apuntar desde `origin`, en el orden de la lista:
+    vivos, que no sean fantasmas y con el centro fuera de `origin` (ver
+    `ranked_target`)."""
+    return [
         e
         for e in enemies
         if e.alive and not e.spec.phantom and e.position.distance_squared_to(origin) > 0
     ]
-    if not targets:
-        return None
-    # El orden de Python es estable: deja a los empatados en el orden de la lista.
-    targets.sort(key=lambda enemy: enemy.position.distance_squared_to(origin))
-    return targets[rank % len(targets)]
+
+
+def _order_key(enemy: Enemy, origin: Vector2, order: Order) -> tuple[float, ...]:
+    """La clave de `enemy` en el orden `order`: menor es primero."""
+    distance = enemy.position.distance_squared_to(origin)
+    match order:
+        case "nearest":
+            return (distance,)
+        case "farthest":
+            return (-distance,)
+        case "most_lines":
+            return (-len(enemy.edges), distance)
+        case "threat":
+            return (-enemy.spec.threat, distance)

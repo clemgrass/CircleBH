@@ -549,7 +549,27 @@ class RankedAim:
     `threat`, de mayor a menor (N8)."""
 
 
-type AimSpec = RankedAim
+@dataclass(frozen=True)
+class StepAim:
+    """Cada disparo sale `angle` más allá que el anterior, sin mirar enemigos (N6)."""
+
+    kind: Literal["step"]
+
+    angle: float
+    """`ψ`, en radianes: el ángulo áureo `π(3 − √5)` o una fracción `2π·p/q`."""
+
+
+@dataclass(frozen=True)
+class CentroidAim:
+    """Apunta al centro de masa de los enemigos cercanos (N9)."""
+
+    kind: Literal["centroid"]
+
+    radius: float
+    """`ρ`: cuentan los que tienen el centro a menos de esto del origen."""
+
+
+type AimSpec = RankedAim | StepAim | CentroidAim
 """Hacia dónde apunta `û`."""
 
 
@@ -563,7 +583,31 @@ class CooldownCadence:
     """Segundos entre un disparo y el siguiente."""
 
 
-type CadenceSpec = CooldownCadence
+@dataclass(frozen=True)
+class RhythmCadence:
+    """Dispara en los golpes de `E(hits, 16)` sobre las semicorcheas del compás del
+    director (N12)."""
+
+    kind: Literal["rhythm"]
+
+    hits: int
+    """`k`: cuántos golpes por compás, repartidos con el algoritmo de Euclides."""
+
+
+@dataclass(frozen=True)
+class MotionCadence:
+    """El cooldown depende de tu rapidez: `seconds·(1 + rate·s/s_max)` (N11)."""
+
+    kind: Literal["motion"]
+
+    seconds: float
+    """El cooldown con el jugador quieto, en segundos."""
+
+    rate: float
+    """`c`: con `c < 0`, disparas más rápido al moverte; con `c > 0`, quieto."""
+
+
+type CadenceSpec = CooldownCadence | RhythmCadence | MotionCadence
 """Cuándo dispara."""
 
 
@@ -574,7 +618,18 @@ class PlayerOrigin:
     kind: Literal["player"]
 
 
-type OriginSpec = PlayerOrigin
+@dataclass(frozen=True)
+class LastHitOrigin:
+    """El disparo nace donde pegó el último disparo del arma, si fue hace menos de
+    `window` segundos; si no, en el jugador (N13)."""
+
+    kind: Literal["last_hit"]
+
+    window: float
+    """`T`, en segundos."""
+
+
+type OriginSpec = PlayerOrigin | LastHitOrigin
 """Desde dónde nace el disparo."""
 
 
@@ -585,7 +640,42 @@ class SingleSpread:
     kind: Literal["single"]
 
 
-type SpreadSpec = SingleSpread
+@dataclass(frozen=True)
+class RotatedSpread:
+    """`Cₙ`: `n` puntos rotados `2π/n`, el primero hacia `û` (N1)."""
+
+    kind: Literal["rotated"]
+
+    count: int
+    """`n`."""
+
+
+@dataclass(frozen=True)
+class SectorsSpread:
+    """`Cₙ` por sectores: la vuelta en `n` sectores, el primero centrado en `û` y
+    corrido `π/n·(k − 1)` para `fₖ`. Cada sector dispara a su enemigo más cercano, y
+    uno vacío no dispara (N2)."""
+
+    kind: Literal["sectors"]
+
+    count: int
+    """`n`."""
+
+
+@dataclass(frozen=True)
+class FanSpread:
+    """El abanico: `n` puntos en un arco de ancho `width` centrado en `û` (N3)."""
+
+    kind: Literal["fan"]
+
+    count: int
+    """`n`."""
+
+    width: float
+    """`α`, el ancho del arco, en radianes."""
+
+
+type SpreadSpec = SingleSpread | RotatedSpread | SectorsSpread | FanSpread
 """Cómo reparte el disparo sus puntos en la vuelta."""
 
 
@@ -596,8 +686,18 @@ class MirrorCopy:
     kind: Literal["mirror"]
 
 
-type CopySpec = MirrorCopy
-"""Una copia que se agrega a cada punto del disparo."""
+@dataclass(frozen=True)
+class ParallelCopy:
+    """La paralela: cada punto se duplica en `±distance` por la normal (N4)."""
+
+    kind: Literal["parallel"]
+
+    distance: float
+    """`d`, en unidades del plano."""
+
+
+type CopySpec = ParallelCopy | MirrorCopy
+"""Una copia que se agrega a cada punto del disparo. Cada una duplica los puntos."""
 
 
 @dataclass(frozen=True)
@@ -1502,6 +1602,275 @@ BALANCE = Balance(
             weapons=(),
             change=KnobChange(
                 kind="knob", field="birth.cadence.seconds", op="mul", values=(0.8,)
+            ),
+            shape=False,
+        ),
+        "spread_rotated": CardSpec(
+            title="Repartir en la vuelta",
+            symbol="R(2π/n)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RotatedSpread(kind="rotated", count=2),
+                field="count",
+                values=(2.0, 3.0, 4.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "spread_sectors": CardSpec(
+            title="Un disparo por sector",
+            symbol="2π/n por sector",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=SectorsSpread(kind="sectors", count=3),
+                field="count",
+                values=(3.0, 4.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "spread_fan": CardSpec(
+            title="Abrir en abanico",
+            symbol="α/(n − 1)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=FanSpread(kind="fan", count=3, width=0.6),
+                field="count",
+                values=(3.0, 5.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "copy_parallel": CardSpec(
+            title="Disparar en paralelo",
+            symbol="± d·n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(ParallelCopy(kind="parallel", distance=12.0),),
+                field="distance",
+                values=(12.0, 16.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "copy_mirror": CardSpec(
+            title="Reflejar",
+            symbol="y → −y",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(MirrorCopy(kind="mirror"),),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "aim_step": CardSpec(
+            title="Girar cada disparo",
+            symbol="θ + ψ",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=StepAim(kind="step", angle=2.399963229728653),
+                field="angle",
+                values=(2.399963229728653, 2.5132741228718345, 2.356194490192345),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "aim_farthest": CardSpec(
+            title="Apuntar al más lejano",
+            symbol="máx |d|",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RankedAim(kind="ranked", order="farthest"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "aim_lines": CardSpec(
+            title="Apuntar al más entero",
+            symbol="máx líneas",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RankedAim(kind="ranked", order="most_lines"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "aim_threat": CardSpec(
+            title="Apuntar al más peligroso",
+            symbol="máx threat",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RankedAim(kind="ranked", order="threat"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "aim_centroid": CardSpec(
+            title="Apuntar al medio del grupo",
+            symbol="Σp / N",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=CentroidAim(kind="centroid", radius=200.0),
+                field="radius",
+                values=(200.0, 300.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "cadence_moving": CardSpec(
+            title="Disparar al moverte",
+            symbol="cooldown·(1 − s/2)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=MotionCadence(kind="motion", seconds=0.6, rate=-0.5),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "cadence_still": CardSpec(
+            title="Disparar quieto",
+            symbol="cooldown·(1 + s)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=MotionCadence(kind="motion", seconds=0.4, rate=1.0),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "cadence_rhythm": CardSpec(
+            title="Disparar al ritmo",
+            symbol="E(k, 16)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RhythmCadence(kind="rhythm", hits=4),
+                field="hits",
+                values=(4.0, 5.0, 7.0),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "origin_last_hit": CardSpec(
+            title="Nacer en el último golpe",
+            symbol="p₀ ← golpe",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=LastHitOrigin(kind="last_hit", window=0.8),
+                field="window",
+                values=(0.8, 1.2),
+                lifetime=0.0,
+            ),
+            shape=True,
+        ),
+        "rotated_more": CardSpec(
+            title="Una copia más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.rotated.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "sectors_more": CardSpec(
+            title="Un sector más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.sectors.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "fan_more": CardSpec(
+            title="Un punto más en el abanico",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.fan.count", op="add", values=(1.0,)
+            ),
+            shape=False,
+        ),
+        "fan_wider": CardSpec(
+            title="Abrir más el abanico",
+            symbol="α × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.fan.width", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "parallel_wider": CardSpec(
+            title="Separar los rieles",
+            symbol="d × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob",
+                field="birth.copies.parallel.distance",
+                op="mul",
+                values=(1.25,),
+            ),
+            shape=False,
+        ),
+        "centroid_wider": CardSpec(
+            title="Mirar más lejos",
+            symbol="ρ × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.aim.centroid.radius", op="mul", values=(1.25,)
+            ),
+            shape=False,
+        ),
+        "rhythm_more": CardSpec(
+            title="Un golpe más en el compás",
+            symbol="k + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.cadence.rhythm.hits", op="add", values=(1.0,)
             ),
             shape=False,
         ),

@@ -13,7 +13,6 @@ from hypothesis import strategies as st
 from pygame.math import Vector2
 
 from circlebh.audio.harmony import CHORDS, Variation, chord_at
-from circlebh.audio.rhythm import SIXTEENTHS, euclid
 from circlebh.audio.voices import (
     EnemyView,
     enemy_notes,
@@ -22,8 +21,16 @@ from circlebh.audio.voices import (
     weapon_note,
     weapon_pattern,
 )
-from circlebh.balance import BALANCE, CooldownCadence, StarPolygonShape, WeaponSpec
+from circlebh.balance import (
+    BALANCE,
+    CooldownCadence,
+    RhythmCadence,
+    RotatedSpread,
+    StarPolygonShape,
+    WeaponSpec,
+)
 from circlebh.world.enemy import Enemy
+from circlebh.world.euclid import SIXTEENTHS, euclid
 
 VOICING = CHORDS[0][1]
 COMPAS = 60 / 124 * 4
@@ -165,6 +172,22 @@ def test_arma_punto_con_cooldown_06_es_e_3_16() -> None:
 )
 def test_el_loop_del_arma_sigue_su_cooldown(cooldown: float, golpes: int) -> None:
     assert sum(weapon_pattern(arma(cooldown), COMPAS)) == golpes
+
+
+def test_ritmo_con_cn_no_pasa_de_16() -> None:
+    # Foco 3: `C₆₄` con cooldown 0,6 suelta 3·64 puntos por compás, y suena E(16, 16).
+    c64 = RotatedSpread(kind="rotated", count=64)
+    arma_c64 = replace(BALANCE.weapon, birth=replace(BALANCE.weapon.birth, spread=c64))
+    assert weapon_pattern(arma_c64, COMPAS) == euclid(16, 16)
+
+
+def test_la_voz_del_ritmo_es_su_patron() -> None:
+    # N12: con ritmo, el arma suena con su propio `E(k, 16)`, no con el del cooldown.
+    ritmo = RhythmCadence(kind="rhythm", hits=5)
+    arma_al_ritmo = replace(
+        BALANCE.weapon, birth=replace(BALANCE.weapon.birth, cadence=ritmo)
+    )
+    assert weapon_pattern(arma_al_ritmo, COMPAS) == euclid(5, 16)
 
 
 @pytest.mark.parametrize("s", range(16))

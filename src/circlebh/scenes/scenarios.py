@@ -40,6 +40,9 @@ class Scenario:
     hand_moves: tuple[tuple[float, HandCommand], ...] = ()
     """Órdenes que la demo da en cada mano, a los segundos indicados desde que se abre.
     Si ninguna elige, la demo elige al azar después de la última."""
+    cards: tuple[tuple[str, str, float], ...] = ()
+    """Tarjetas puestas al empezar, como `(tarjeta, arma, valor)`, en orden. Una de arma
+    nueva suma esa `fₖ`."""
 
 
 ORB_ROW = tuple((-120.0 + 60.0 * k, 90.0, 1.0 + 0.5 * k) for k in range(5))
@@ -288,6 +291,24 @@ SCENARIOS: dict[str, Scenario] = {
             armed=False,
             orbs=ORB_ROW,
             inverted=True,
+        ),
+        Scenario(
+            "nace",
+            "El jugador quieto, sin morir, rodeado por un anillo de hexágonos. `f₁`"
+            " reparte `C₄` por sectores, `f₂` riega con el ángulo áureo y `f₃` abre un"
+            " abanico de 5 con dos rieles en paralelo.",
+            pilot=False,
+            lethal=False,
+            crowd=19,
+            crowd_spacing=120.0,
+            cards=(
+                ("spread_sectors", "f1", 4.0),
+                ("new_weapon", "f2", 0.0),
+                ("aim_step", "f2", 2.399963229728653),
+                ("new_weapon", "f3", 0.0),
+                ("spread_fan", "f3", 5.0),
+                ("copy_parallel", "f3", 12.0),
+            ),
         ),
         Scenario(
             "mano",

@@ -8,47 +8,29 @@ Todo ataque es un punto (ADR 0033): las armas `f₁` a `f₄` son `ProjectileWea
 la `k`-ésima apunta al `k`-ésimo enemigo más cercano.
 """
 
+import math
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 
 from pygame.math import Vector2
 
-from circlebh.balance import Balance, ChargesSpec, MirrorCopy, PierceHit, WeaponSpec
-from circlebh.world.aim import aim_direction, ranked_target
+from circlebh.balance import Balance, PierceHit, RhythmCadence, WeaponSpec
+from circlebh.world.birth import (
+    BirthMemory,
+    aim_unit,
+    copy_variants,
+    fires_now,
+    shot_interval,
+    shot_origin,
+    spread_directions,
+)
 from circlebh.world.clock import STEP
+from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import Event, Hit, Shot
 from circlebh.world.terms import has_advance, offset_at
 
-
-@dataclass(frozen=True)
-class WeaponContext:
-    """Lo que un arma necesita saber del mundo en un paso. `World` lo arma una vez por
-    paso y se lo pasa a todas."""
-
-    player_position: Vector2
-    """Dónde está el jugador en este paso."""
-
-    player_velocity: Vector2
-    """Su velocidad, en unidades del plano por segundo."""
-
-    player_radius: float
-    """El radio de su círculo."""
-
-    player_speed: float
-    """Su rapidez máxima, `player.speed`."""
-
-    enemies: list[Enemy]
-    """Los enemigos de este paso. Pueden traer muertos, que `World` quita después."""
-
-    steps: int
-    """Cuántos pasos lleva el mundo."""
-
-    bar_seconds: float
-    """Cuánto dura un compás, con el tempo del director."""
-
-    charges: ChargesSpec
-    """La ley de cargas."""
+NEVER = 10**9
+"""Pasos desde el último disparo de un arma que todavía no dispara."""
 
 
 class Weapon(ABC):
@@ -71,7 +53,7 @@ def check_weapons(balance: Balance) -> None:
         ("reach", spec.reach <= 0, "tiene que ser mayor que 0"),
         ("tau", spec.tau <= 0, "tiene que ser mayor que 0"),
         ("lifetime", spec.lifetime < 0, "no puede ser negativa"),
-        ("birth.cadence.seconds", spec.birth.cadence.seconds <= 0, "mayor que 0"),
+        (_cadence_field(spec), shot_interval(spec.birth.cadence, 1.0) <= 0, "> 0"),
         ("payload.lines", spec.payload.lines < 1, "quita al menos una"),
         # Foco 4 del plan: sin avance ni duración, la bala nunca termina.
         ("lifetime", not has_advance(spec) and spec.lifetime == 0, "sin avance, > 0"),
@@ -81,7 +63,6 @@ def check_weapons(balance: Balance) -> None:
             raise ValueError(f"weapon.{field}: {reason}")
     # Lo que se construye en los grupos siguientes del plan del catálogo.
     pending = {
-        "birth.copies": any(isinstance(c, MirrorCopy) for c in spec.birth.copies),
         "hit": any(isinstance(h, PierceHit) for h in spec.hit),
         "payload.size": spec.payload.size != 0,
         "payload.growth": spec.payload.growth != 0,
@@ -93,22 +74,39 @@ def check_weapons(balance: Balance) -> None:
             raise ValueError(f"weapon.{field}: el código todavía no sabe armarlo")
 
 
+def _cadence_field(spec: WeaponSpec) -> str:
+    """El número que fija la cadencia: los golpes del ritmo, o sus segundos."""
+    if isinstance(spec.birth.cadence, RhythmCadence):
+        return "birth.cadence.hits"
+    return "birth.cadence.seconds"
+
+
 class Bullet:
     """Un punto: sigue el camino de su arma desde donde nació, `p(t) = p₀ + x(t)·û +
     y(t)·n̂`, y termina con lo primero que pase: a `reach` de donde nació, o a los
     `lifetime` segundos.
 
     `(x(t), y(t))` es `offset_at`, en el marco local, y `n̂` es `û` girado un cuarto de
-    vuelta antihorario. No persigue: su `û` queda fijo al nacer.
+    vuelta antihorario. No persigue: su `û` queda fijo al nacer. Una copia reflejada
+    (N5) usa `−y(t)`: refleja la curva respecto de `û`, y con ella el giro.
     """
 
-    def __init__(self, origin: Vector2, direction: Vector2, spec: WeaponSpec) -> None:
+    def __init__(
+        self,
+        origin: Vector2,
+        direction: Vector2,
+        spec: WeaponSpec,
+        *,
+        mirrored: bool = False,
+    ) -> None:
         # Copias: `Player.position` cambia en el lugar, y la bala no debe seguirlo.
         self.origin = Vector2(origin)
         self.direction = Vector2(direction)
         """`û`, de largo 1: hacia dónde se disparó."""
         self.spec = spec
         """El `spec` del arma cuando nació. Una mejora posterior no lo cambia."""
+        self.mirrored = mirrored
+        """Si es la copia reflejada de un disparo (N5)."""
         self.center = Vector2(origin)
         """Desde dónde se mide su alcance: donde nació."""
         self._steps = 0
@@ -119,10 +117,11 @@ class Bullet:
         return self._steps * STEP
 
     def _at(self, t: float) -> Vector2:
-        """`p(t) = p₀ + x(t)·û + y(t)·n̂`."""
+        """`p(t) = p₀ + x(t)·û ± y(t)·n̂`, con `−` en la copia reflejada."""
         offset = offset_at(self.spec, t)
+        side = -1 if self.mirrored else 1
         normal = Vector2(-self.direction.y, self.direction.x)
-        return self.origin + self.direction * offset.x + normal * offset.y
+        return self.origin + self.direction * offset.x + normal * (side * offset.y)
 
     @property
     def position(self) -> Vector2:
@@ -168,9 +167,11 @@ class ProjectileWeapon(Weapon):
         self.rank = rank
         """`k − 1`: a qué enemigo apunta, contando desde el más cercano. `f₁` es 0."""
         self.bullets: list[Bullet] = []
-        self._steps_to_next = 0
-        """Pasos que faltan para el próximo disparo. Parte en 0: dispara en el primer
-        paso en que tenga a quién."""
+        self.memory = BirthMemory()
+        """Lo que recuerda entre disparos, como el ángulo del último."""
+        self._since_last = NEVER
+        """Pasos desde el último disparo. Parte en `NEVER`: dispara en el primer paso en
+        que su cadencia y su objetivo lo dejen."""
 
     def update(self, context: WeaponContext) -> list[Event]:
         """Avanza las balas, aplica sus golpes, quita las que terminaron y, si toca,
@@ -192,13 +193,13 @@ class ProjectileWeapon(Weapon):
             hit = self._strike(bullet, context.enemies)
             if hit is not None:
                 events.append(hit)
+                self.memory.last_hit = (bullet.position, context.steps)
             elif not bullet.expired:
                 remaining.append(bullet)
         self.bullets = remaining
-        self._steps_to_next -= 1
-        if self._steps_to_next <= 0 and self._fire(
-            context.player_position, context.enemies
-        ):
+        self._since_last += 1
+        cadence = self.spec.birth.cadence
+        if fires_now(cadence, context, self._since_last) and self._fire(context):
             events.append(Shot(self))
         return events
 
@@ -217,14 +218,30 @@ class ProjectileWeapon(Weapon):
         enemy.remove_edge(k)
         return Hit(enemy, k)
 
-    def _fire(self, origin: Vector2, enemies: list[Enemy]) -> bool:
-        """Dispara a su enemigo, hacia donde se va a cruzar con la bala, y devuelve
-        `True`. Sin objetivo, no dispara."""
-        target = ranked_target(origin, enemies, self.rank)
-        if target is None:
+    def _fire(self, context: WeaponContext) -> bool:
+        """Dispara desde su origen (`shot_origin`), hacia donde diga su `aim`
+        (`aim_unit`), un punto por cada dirección de su reparto, y devuelve `True`. Sin
+        hacia dónde, o con todos los sectores vacíos, no dispara."""
+        birth = self.spec.birth
+        origin = shot_origin(
+            birth.origin, context.player_position, self.memory, context.steps
+        )
+        enemies = context.enemies
+        u = aim_unit(self.spec, origin, enemies, self.rank, self.memory)
+        if u is None:
             return False
-        # `ranked_target` garantiza que el objetivo da una dirección desde `origin`.
-        direction = aim_direction(self.spec, origin, target.position, target.velocity)
-        self.bullets.append(Bullet(origin, direction, self.spec))
-        self._steps_to_next = round(self.spec.birth.cadence.seconds / STEP)
+        directions = spread_directions(self.spec, u, self.rank, origin, enemies)
+        if not directions:
+            return False
+        variants = copy_variants(birth.copies)
+        for direction in directions:
+            normal = Vector2(-direction.y, direction.x)
+            for shift, mirrored in variants:
+                self.bullets.append(
+                    Bullet(
+                        origin + normal * shift, direction, self.spec, mirrored=mirrored
+                    )
+                )
+        self.memory.last_angle = math.atan2(u.y, u.x)
+        self._since_last = 0
         return True

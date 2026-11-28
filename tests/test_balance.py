@@ -165,7 +165,9 @@ def test_chequeo_con_un_json_que_no_es_json(tmp_path: Path) -> None:
 def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
     destino = tmp_path / "balance.json"
     export_json(destino)
-    assert json.loads(destino.read_text(encoding="utf-8")) == {
+    escrito = json.loads(destino.read_text(encoding="utf-8"))
+    cartas = escrito.pop("cards")
+    assert escrito == {
         "player": {
             "speed": 240.0,
             "radius": 12.0,
@@ -543,81 +545,23 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
             "rerolls": 1,
             "banishes": 1,
         },
-        "cards": {
-            "point_speed": {
-                "title": "Acelerar el punto",
-                "symbol": "v × 1,25",
-                "family": "knob",
-                "weapons": [],
-                "change": {
-                    "kind": "knob",
-                    "field": "path.advance.coefficients",
-                    "op": "mul",
-                    "values": [1.25],
-                },
-                "shape": False,
-            },
-            "point_cooldown": {
-                "title": "Disparar más seguido",
-                "symbol": "cooldown × 0,8",
-                "family": "knob",
-                "weapons": [],
-                "change": {
-                    "kind": "knob",
-                    "field": "birth.cadence.seconds",
-                    "op": "mul",
-                    "values": [0.8],
-                },
-                "shape": False,
-            },
-            "player_speed": {
-                "title": "Moverte más rápido",
-                "symbol": "speed × 1,1",
-                "family": "player",
-                "weapons": [],
-                "change": {
-                    "kind": "player",
-                    "field": "speed",
-                    "op": "mul",
-                    "values": [1.1],
-                },
-                "shape": False,
-            },
-            "player_radius": {
-                "title": "Achicar tu círculo",
-                "symbol": "r × 0,9",
-                "family": "player",
-                "weapons": [],
-                "change": {
-                    "kind": "player",
-                    "field": "radius",
-                    "op": "mul",
-                    "values": [0.9],
-                },
-                "shape": False,
-            },
-            "player_charge": {
-                "title": "Cargarte más",
-                "symbol": "q × 1,25",
-                "family": "player",
-                "weapons": [],
-                "change": {
-                    "kind": "player",
-                    "field": "charge",
-                    "op": "mul",
-                    "values": [1.25],
-                },
-                "shape": False,
-            },
-            "new_weapon": {
-                "title": "Sumar otro punto",
-                "symbol": "+ f",
-                "family": "weapon",
-                "weapons": [],
-                "change": {"kind": "weapon"},
-                "shape": True,
-            },
+    }
+    # Las tarjetas crecen con cada grupo del catálogo de mejoras: se comparan con
+    # `dump`, y una queda escrita a mano para fijar su forma en el JSON.
+    assert cartas == dump(BALANCE.cards)
+    assert cartas["spread_rotated"] == {
+        "title": "Repartir en la vuelta",
+        "symbol": "R(2π/n)",
+        "family": "rule",
+        "weapons": [],
+        "change": {
+            "kind": "set",
+            "value": {"kind": "rotated", "count": 2},
+            "field": "count",
+            "values": [2.0, 3.0, 4.0],
+            "lifetime": 0.0,
         },
+        "shape": True,
     }
 
 

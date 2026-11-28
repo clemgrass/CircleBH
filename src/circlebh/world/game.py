@@ -17,6 +17,7 @@ from circlebh.world.cards import (
     weapon_name,
 )
 from circlebh.world.clock import STEP
+from circlebh.world.context import WeaponContext
 from circlebh.world.critical_mass import (
     CriticalMass,
     check_critical_mass,
@@ -49,7 +50,7 @@ from circlebh.world.spawning import (
 )
 from circlebh.world.split import check_splits, fragments
 from circlebh.world.swarm import step_swarm
-from circlebh.world.weapons import ProjectileWeapon, WeaponContext, check_weapons
+from circlebh.world.weapons import ProjectileWeapon, check_weapons
 
 
 class World:
@@ -316,10 +317,14 @@ class World:
         if not 0 <= index < len(self.hand):
             raise IndexError(f"no hay tarjeta {index} en una mano de {len(self.hand)}")
         offer = self.hand[index]
-        state = apply(offer, self.loadout, self.balance.cards)
-        self._equip(state)
+        self.take(offer)
         self._chosen.append(CardChosen(offer))
         self._close_hand()
+
+    def take(self, offer: Offer) -> None:
+        """Aplica `offer` sin pasar por la mano: no cuenta niveles ni emite eventos. La
+        usan `choose` y los escenarios que parten con tarjetas puestas."""
+        self._equip(apply(offer, self.loadout, self.balance.cards))
 
     def reroll(self) -> None:
         """Cambia la mano entera por otra, si hay mano y te quedan usos."""

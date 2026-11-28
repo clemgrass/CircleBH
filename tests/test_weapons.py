@@ -11,24 +11,22 @@ from circlebh.balance import (
     AdvanceTerm,
     CooldownCadence,
     EnemySpec,
+    LastHitOrigin,
     MirrorCopy,
+    ParallelCopy,
     PierceHit,
+    RotatedSpread,
     StarPolygonShape,
     WeaponSpec,
 )
 from circlebh.pilot import pilot_intent
 from circlebh.world.aim import intercept, ranked_target
 from circlebh.world.clock import STEP
+from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
-from circlebh.world.events import Event, Hit
+from circlebh.world.events import Event, Hit, Shot
 from circlebh.world.game import World
-from circlebh.world.weapons import (
-    Bullet,
-    ProjectileWeapon,
-    Weapon,
-    WeaponContext,
-    check_weapons,
-)
+from circlebh.world.weapons import Bullet, ProjectileWeapon, Weapon, check_weapons
 
 # 0,5 s = 30 pasos entre disparos; 600 / 60 = 10 unidades por paso; 700 / 10 = 70 pasos
 # de vida.
@@ -432,10 +430,6 @@ def test_balance_trae_una_sola_funcion_base() -> None:
         ({"payload": replace(POINT.payload, lines=0)}, "payload.lines"),
         ({"lifetime": -1.0}, "lifetime"),
         # Lo que el punto todavía no sabe hacer llega con su grupo del plan.
-        (
-            {"birth": replace(POINT.birth, copies=(MirrorCopy(kind="mirror"),))},
-            "birth.copies",
-        ),
         ({"hit": (PierceHit(kind="pierce", count=1),)}, "hit"),
         ({"payload": replace(POINT.payload, size=4.0)}, "payload.size"),
         ({"payload": replace(POINT.payload, growth=4.0)}, "payload.growth"),
@@ -507,3 +501,66 @@ def test_remaining_con_lifetime_mira_lo_que_queda_menos() -> None:
     for _ in range(30):
         bullet.step()
     assert bullet.remaining == pytest.approx(0.5)
+
+
+# --- Nace, en el arma (grupo B del plan del catálogo) ---
+
+
+def test_el_disparo_nace_donde_pego_el_anterior() -> None:
+    # N13: después del golpe, el disparo siguiente nace junto al hexágono.
+    salta = replace(
+        SPEC,
+        birth=replace(SPEC.birth, origin=LastHitOrigin(kind="last_hit", window=2.0)),
+    )
+    weapon = ProjectileWeapon(salta, 0)
+    hexagono = enemigo(200, 0)
+    for numero in range(COOLDOWN + 1):
+        weapon.update(contexto(Vector2(), [hexagono], pasos=numero))
+    origenes = [bullet.origin for bullet in weapon.bullets]
+    assert origenes[-1].distance_to(hexagono.position) < HEXAGON.radius + 10
+
+
+def test_paralela_dispara_dos_rieles() -> None:
+    # N4: las dos balas van a `±d` por la normal, paralelas.
+    rieles = replace(
+        SPEC,
+        birth=replace(
+            SPEC.birth, copies=(ParallelCopy(kind="parallel", distance=10.0),)
+        ),
+    )
+    weapon = ProjectileWeapon(rieles, 0)
+    for _ in range(11):
+        paso(weapon, Vector2(), [enemigo(10_000, 0)])
+    ys = sorted(round(bullet.position.y, 9) for bullet in weapon.bullets)
+    assert ys == [-10.0, 10.0]
+    assert all(bullet.position.x == pytest.approx(100.0) for bullet in weapon.bullets)
+
+
+def test_reflejo_invierte_la_normal() -> None:
+    # N5: con una curva por la normal, la copia reflejada se curva al otro lado.
+    curva = replace(
+        SPEC,
+        path=(
+            *SPEC.path,
+            AdvanceTerm(kind="advance", axis="normal", coefficients=(0.0, 0.0, 100.0)),
+        ),
+        birth=replace(SPEC.birth, copies=(MirrorCopy(kind="mirror"),)),
+    )
+    original = Bullet(Vector2(), Vector2(1, 0), curva)
+    reflejada = Bullet(Vector2(), Vector2(1, 0), curva, mirrored=True)
+    for _ in range(30):
+        original.step()
+        reflejada.step()
+    assert original.position.y == pytest.approx(25.0)
+    assert reflejada.position.y == pytest.approx(-25.0)
+    assert reflejada.position.x == pytest.approx(original.position.x)
+
+
+def test_cn_suelta_n_balas_por_disparo() -> None:
+    con_tres = replace(
+        SPEC, birth=replace(SPEC.birth, spread=RotatedSpread(kind="rotated", count=3))
+    )
+    weapon = ProjectileWeapon(con_tres, 0)
+    eventos = paso(weapon, Vector2(), [enemigo(500, 0)])
+    assert len(weapon.bullets) == 3
+    assert sum(isinstance(e, Shot) for e in eventos) == 1

@@ -23,20 +23,23 @@ from circlebh.balance import (
     CooldownCadence,
     KnobChange,
     LevelUpSpec,
+    MirrorCopy,
     NewWeaponChange,
     OperatorChange,
     PlayerChange,
+    RotatedSpread,
     SetChange,
     SetValue,
     WeaponSpec,
 )
 from circlebh.pilot import choose_at_random, pilot_intent
 from circlebh.world.cards import Loadout, Offer, apply, available, check_cards, deal
+from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import CardChosen, Shot
 from circlebh.world.experience import Orb, level_cost
 from circlebh.world.game import World
-from circlebh.world.weapons import ProjectileWeapon, WeaponContext
+from circlebh.world.weapons import ProjectileWeapon
 
 PUNTO = BALANCE.weapon
 MANO = LevelUpSpec(freeze_steps=12, hand_size=3, max_weapons=4, rerolls=1, banishes=1)
@@ -271,6 +274,18 @@ def test_perilla_set_se_elige_una_vez() -> None:
     elegida = apply(Offer("rastro", "a", 0.1), equipo("a"), cartas)
     assert elegida.weapons["a"].trail.gap == 0.1
     assert available(elegida, cartas, MANO, set()) == []
+
+
+def test_reflejo_sin_normal_no_se_ofrece() -> None:
+    # Negativo (N5): sin nada que se desvíe por la normal, la copia coincide.
+    cartas = {"reflejo": agregar(MirrorCopy(kind="mirror"))}
+    assert available(equipo("a"), cartas, MANO, set()) == []
+
+
+def test_reflejo_con_curva_se_ofrece() -> None:
+    curva = replace(PUNTO, path=(*PUNTO.path, avance("normal", 0.0, 0.0, 40.0)))
+    cartas = {"reflejo": agregar(MirrorCopy(kind="mirror"))}
+    assert available(equipo("a", base=curva), cartas, MANO, set()) == [("reflejo", "a")]
 
 
 def test_tarjeta_del_jugador_cambia_su_spec() -> None:
@@ -513,6 +528,16 @@ def test_elegir_cambia_el_arma() -> None:
     world.choose(0)
     [arma] = world.weapons
     assert arma.spec.birth.cadence.seconds == pytest.approx(0.6 * 0.8)
+
+
+def test_tomar_sin_mano_cambia_el_arma_y_no_toca_los_niveles() -> None:
+    # Los escenarios parten con tarjetas puestas, sin pasar por la mano.
+    world = World(SIN_APARICIONES, random.Random(1), lethal=False)
+    world.take(Offer("spread_rotated", "f1", 3.0))
+    [arma] = world.weapons
+    assert arma.spec.birth.spread == RotatedSpread(kind="rotated", count=3)
+    assert world.pending_levels == 0
+    assert world.hand == ()
 
 
 def test_elegir_arma_nueva_suma_f2() -> None:

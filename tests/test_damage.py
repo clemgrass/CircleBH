@@ -16,10 +16,11 @@ from circlebh.balance import (
     EnemySpec,
     StarPolygonShape,
 )
+from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.game import World
 from circlebh.world.polygon import vertex
-from circlebh.world.weapons import ProjectileWeapon, WeaponContext
+from circlebh.world.weapons import ProjectileWeapon
 
 SPEC = replace(
     BALANCE.weapon,

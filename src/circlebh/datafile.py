@@ -137,7 +137,7 @@ def _load_union(members: tuple[object, ...], data: object, field: str) -> object
     error nombra el campo del miembro elegido y no una lista de intentos fallidos.
     """
     mapping = _expect_object(data, field)
-    by_kind = {_kind_of(member): member for member in members}
+    by_kind = {_kind_of(member): member for member in _flatten_union(members)}
     kind_field = _join(field, "kind")
     if "kind" not in mapping:
         raise DataFileError(kind_field, "falta el campo")
@@ -146,6 +146,24 @@ def _load_union(members: tuple[object, ...], data: object, field: str) -> object
     if chosen is None:
         raise _mismatch(kind_field, _one_of(tuple(by_kind)), value)
     return _load_value(chosen, mapping, field)
+
+
+def _flatten_union(members: tuple[object, ...]) -> list[object]:
+    """Los miembros de una unión, con cada alias `type X = A | B` abierto en lo que
+    nombra: `AimSpec | CadenceSpec` es la unión de todos sus conceptos."""
+    flat: list[object] = []
+    for member in members:
+        if isinstance(member, typing.TypeAliasType):
+            value = member.__value__
+            inner = (
+                typing.get_args(value)
+                if typing.get_origin(value) is types.UnionType
+                else (value,)
+            )
+            flat += _flatten_union(inner)
+        else:
+            flat.append(member)
+    return flat
 
 
 def _kind_of(member: object) -> str:
