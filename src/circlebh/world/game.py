@@ -169,6 +169,16 @@ class World:
         """Pasos dados en el modo infinito: 0 si no llegaste. Se detiene al morir."""
         return self._endless_steps
 
+    def name_of(self, enemy: Enemy) -> str | None:
+        """La clave de `enemy` en el balance, o `None` si es una línea suelta: es un
+        pedazo de otro, con su propio radio."""
+        if enemy.stray:
+            return None
+        enemies = self.balance.enemies
+        return next(
+            (name for name, spec in enemies.items() if spec is enemy.spec), None
+        )
+
     @property
     def bodies(self) -> int:
         """Los cuerpos que cuentan para el tope del infinito: los vivos y los de la cola,

@@ -36,6 +36,16 @@ def test_valores_por_defecto() -> None:
     assert options.seed >= 0
 
 
+def test_record_graba_tus_partidas() -> None:
+    assert parse_args(["--record"]).record is True
+    assert parse_args([]).record is False
+
+
+def test_record_no_va_con_demo() -> None:
+    # La demo la juega el piloto: no hay nada tuyo que grabar.
+    falla_con_codigo_2(["--demo", "--record"])
+
+
 def test_capture_ordena_y_quita_repetidos() -> None:
     assert parse_args(["--demo", "--capture", "2,0,2"]).capture == (0.0, 2.0)
 

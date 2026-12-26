@@ -25,6 +25,7 @@ from circlebh.controls import HandCommand, StickSteps, hand_command
 from circlebh.pilot import pick_at_random
 from circlebh.render.cards import CardPose, CardView, HandPose, card_views, draw_hand
 from circlebh.render.palette import Palette
+from circlebh.replay import act
 from circlebh.viewport import Viewport
 from circlebh.world.cards import Offer
 from circlebh.world.clock import (
@@ -59,11 +60,14 @@ class HandScene:
         chooser: random.Random,
         moves: tuple[tuple[float, HandCommand], ...] = (),
         resume_seconds: float = 0.0,
+        act: Callable[[World, str, int], None] = act,
     ) -> None:
         """`chooser` es la `Random` propia con que la demo elige, sembrada con la
         semilla de la partida. `moves` son órdenes que la demo da en cada mano, a los
         segundos indicados desde que se abre: las usan las capturas. `resume_seconds` es
-        cuánto dura el arranque después de elegir."""
+        cuánto dura el arranque después de elegir. `act` hace lo elegido con la mano del
+        mundo: quien graba la partida pasa el suyo."""
+        self._act = act
         self.demo = demo
         self.chooser = chooser
         self.moves = moves
@@ -181,13 +185,11 @@ class HandScene:
                 direction = -1 if command == "flip_up" else 1
                 self._cards[self.selected] = CardPose(1 - card.face, flip, direction)
             case "choose":
-                world.choose(self.selected)
+                self._act(world, command, self.selected)
                 self._leaving = FALL_STEPS
                 self.resume()
-            case "reroll":
-                world.reroll()
-            case "banish":
-                world.banish(self.selected)
+            case "reroll" | "banish":
+                self._act(world, command, self.selected)
 
     def draw(
         self,

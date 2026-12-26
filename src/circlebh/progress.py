@@ -143,11 +143,11 @@ class RunLog:
         """Lee el último paso de `world`. Se llama después de cada `update`."""
         for event in world.events:
             match event:
-                case Spawn(enemy=enemy) if (name := _name(world, enemy)) is not None:
+                case Spawn(enemy=enemy) if name := world.name_of(enemy):
                     self.seen.add(name)
                     if _is_boss(enemy):
                         self._rings_before_boss = self._rings_broken
-                case Death(enemy=enemy) if (name := _name(world, enemy)) is not None:
+                case Death(enemy=enemy) if name := world.name_of(enemy):
                     self.kills += 1
                     self.defeated.add(name)
                     if _is_boss(enemy):
@@ -167,14 +167,6 @@ class RunLog:
         self.farthest = max(self.farthest, distance)
         if self.farthest >= HOME_REACH and distance <= HOME_RADIUS:
             self.came_home = True
-
-
-def _name(world: World, enemy: Enemy) -> str | None:
-    """La clave de `enemy` en el balance, o `None` si es una línea suelta."""
-    if enemy.stray:
-        return None
-    enemies = world.balance.enemies
-    return next((name for name, spec in enemies.items() if spec is enemy.spec), None)
 
 
 def _is_boss(enemy: Enemy) -> bool:

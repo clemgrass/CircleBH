@@ -32,6 +32,7 @@ from circlebh.render.palette import DARK
 from circlebh.render.plane import draw_axes, draw_grid, draw_letterbox
 from circlebh.render.text import clock_text, draw_text
 from circlebh.render.world_view import draw_world
+from circlebh.replay import RECORDINGS, Recorder, act, save_new
 from circlebh.scenes.death import (
     EFFECT_STEPS,
     DeathScreen,
@@ -205,7 +206,10 @@ class GameScene:
             self.world.orbs += [Orb(Vector2(x, y), value) for x, y, value in demo.orbs]
             for card, weapon, value in demo.cards:
                 self.world.take(Offer(card, weapon, value))
+        self.recorder = Recorder(self.world, seed) if self.options.record else None
+        """Lo que anota la partida, con `--record`."""
         self.hand = HandScene(
+            act=self._act,
             demo=demo is not None,
             # La demo elige con una `Random` propia, sembrada con la semilla de la
             # partida, como la simulación: nunca con la del mundo (decisión 13).
@@ -321,6 +325,9 @@ class GameScene:
         No cuentan la demo ni una partida que partió en otra sección."""
         if self.summary is not None:
             return
+        # Una partida dejada a la mitad no dice cuánto habría durado: no se guarda.
+        if self.recorder is not None and self.world.game_over:
+            print(f"grabada: {save_new(self.recorder.recording(), RECORDINGS)}")
         before = after = self.progress
         counts = self._on_finish is not None and self.world.steps > 0
         if counts and not self.settings.debug.start_section:
@@ -369,7 +376,10 @@ class GameScene:
         el compás de la música (R1, ADR 0026)."""
         if self.sound.waiting_for_bar:
             return
-        self.world.update(self.intent())
+        intent = self.intent()
+        if self.recorder is not None:
+            self.recorder.move(intent)
+        self.world.update(intent)
         self.log.listen(self.world)
         self.log_section()
         if self._on_finish is not None and self.world.steps % MILESTONE_STEPS == 0:
@@ -381,6 +391,13 @@ class GameScene:
             ]
             self.toasts += [m.title for m in new]
             self.announced |= {m.key for m in new}
+
+    def _act(self, world: World, what: str, index: int) -> None:
+        """Hace lo elegido con la mano y, si se está grabando, lo anota."""
+        if self.recorder is not None:
+            self.recorder.act(what, index)
+        else:
+            act(world, what, index)
 
     def _step_toasts(self) -> None:
         """Muestra cada aviso su tiempo, uno tras otro."""
