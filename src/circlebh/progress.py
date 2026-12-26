@@ -160,6 +160,8 @@ class RunLog:
                 case RingBroken(rings_left=left):
                     self._rings_broken += 1
                     self._bare_since = world.steps if left == 0 else None
+        if world.player.rings > 0:
+            self._bare_since = None
         if self._bare_since is not None:
             bare = (world.steps - self._bare_since) * STEP
             self.outlived |= bare >= LAST_RING_SECONDS
@@ -384,9 +386,15 @@ def _union(before: tuple[str, ...], new: set[str]) -> tuple[str, ...]:
     return tuple(sorted({*before, *new}))
 
 
-def default_path() -> Path:
-    """Dónde se guarda: la carpeta de datos del usuario que da el sistema."""
-    return Path(pygame.system.get_pref_path("circlebh", "circlebh")) / "progreso.json"
+def default_path() -> Path | None:
+    """Dónde se guarda: la carpeta de datos del usuario que da el sistema. `None` si el
+    sistema no la puede crear: se juega igual, sin guardar."""
+    try:
+        folder = pygame.system.get_pref_path("circlebh", "circlebh")
+    except pygame.error as error:
+        _warn(f"no hay dónde guardar: {error}")
+        return None
+    return Path(folder) / "progreso.json"
 
 
 class ProgressStore:
@@ -394,10 +402,13 @@ class ProgressStore:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self._untouchable = False
+        """Si hay un archivo que no se pudo leer ni apartar: guardar lo perdería."""
 
     def load(self) -> Progress:
         """Lo guardado. Sin archivo, parte de cero. Si está roto o es de otra versión,
-        también, y el viejo queda al lado con `.roto` al final."""
+        también, y el viejo queda al lado con `.roto` al final. Si no se puede leer ni
+        apartar, se juega sin guardar, para no pisarlo."""
         try:
             progress = load(Progress, json.loads(self.path.read_text("utf-8")))
             if progress.version != VERSION:
@@ -407,19 +418,27 @@ class ProgressStore:
         except FileNotFoundError:
             return Progress()
         except OSError as error:
-            _warn(f"no se pudo leer {self.path}: {error}")
+            self._untouchable = True
+            _warn(f"no se pudo leer {self.path}, y no se va a guardar: {error}")
             return Progress()
         except ValueError as error:
             # `JSONDecodeError`, `UnicodeDecodeError` y `DataFileError` son `ValueError`.
             broken = self.path.with_name(self.path.name + ".roto")
-            _warn(f"{self.path} no sirve ({error}); queda como {broken.name}")
-            self.path.replace(broken)
+            try:
+                self.path.replace(broken)
+            except OSError as stuck:
+                self._untouchable = True
+                _warn(f"{self.path} no sirve, y no se va a guardar: {stuck}")
+            else:
+                _warn(f"{self.path} no sirve ({error}); queda como {broken.name}")
             return Progress()
         return progress
 
     def save(self, progress: Progress) -> None:
         """Guarda `progress`. Escribe al lado y después lo cambia de nombre: si algo se
         corta a la mitad, queda el archivo anterior. Si no se puede, avisa y sigue."""
+        if self._untouchable:
+            return
         partial = self.path.with_name(self.path.name + ".parcial")
         text = json.dumps(dump(progress), ensure_ascii=False, indent=2)
         try:

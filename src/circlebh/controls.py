@@ -117,11 +117,15 @@ STICK_STEP = 0.5
 
 class StickSteps:
     """El stick izquierdo como flechas: una orden cada vez que un eje cruza
-    `STICK_STEP` hacia afuera. Mantenerlo inclinado no repite; hay que volver."""
+    `STICK_STEP` hacia afuera. Mantenerlo inclinado no repite; hay que volver.
+
+    Hay uno solo para todo el juego, y lee todos los eventos, también durante la partida.
+    Con uno por menú, el que se abre con el stick inclinado lo supondría centrado, y su
+    primer temblor movería la elección."""
 
     def __init__(self) -> None:
-        self._sides: dict[int, int] = {}
-        """Hacia qué lado está cada eje: −1, 0 o 1."""
+        self._sides: dict[tuple[int, int], int] = {}
+        """Hacia qué lado está cada eje de cada control: −1, 0 o 1."""
 
     def command(self, event: pygame.event.Event) -> HandCommand | None:
         """La orden que da `event`, si es un eje del stick izquierdo que cruzó."""
@@ -136,8 +140,9 @@ class StickSteps:
             return None
         value = axis_to_unit(event.value)
         side = (value >= STICK_STEP) - (value <= -STICK_STEP)
-        before = self._sides.get(event.axis, 0)
-        self._sides[event.axis] = side
+        key = (event.instance_id, event.axis)
+        before = self._sides.get(key, 0)
+        self._sides[key] = side
         if side == 0 or side == before:
             return None
         return commands[0] if side < 0 else commands[1]
@@ -177,13 +182,15 @@ MENU_STICK: dict[HandCommand, MenuCommand] = {
 """El stick en un menú: `StickSteps` da las órdenes de la mano."""
 
 
-def menu_command(event: pygame.event.Event, stick: StickSteps) -> MenuCommand | None:
-    """La orden de menú que da una tecla, un botón o el stick, o `None`."""
+def menu_command(
+    event: pygame.event.Event, moved: HandCommand | None
+) -> MenuCommand | None:
+    """La orden de menú que da una tecla, un botón o el stick, o `None`. `moved` es la
+    que dio el stick con este mismo evento (`StickSteps`)."""
     if event.type == pygame.KEYDOWN:
         return MENU_KEYS.get(event.key)
     if event.type == pygame.CONTROLLERBUTTONDOWN:
         return MENU_BUTTONS.get(event.button)
-    moved = stick.command(event)
     return MENU_STICK.get(moved) if moved is not None else None
 
 

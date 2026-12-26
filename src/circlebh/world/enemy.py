@@ -22,7 +22,7 @@ from circlebh.world.collisions import (
     segment_touches_circle,
 )
 from circlebh.world.danger import NEUTRAL, Danger
-from circlebh.world.figures import is_regular, local_lines
+from circlebh.world.figures import is_regular, layer_edges, local_lines
 from circlebh.world.patterns import Context, make_pattern
 from circlebh.world.polygon import ENVELOPE_SLACK, edge_sectors, first_crossing
 from circlebh.world.rigid import center_of_mass, lines_to_world, rotate, to_local
@@ -136,8 +136,26 @@ class Enemy:
 
     @property
     def wounded(self) -> bool:
-        """Vivo y con alguna línea menos que su figura entera."""
-        return 0 < len(self.edges) < self.spec.shape.line_count
+        """Vivo y con alguna línea menos que su figura entera. El jefe, que alguna de
+        sus capas en pie: una quebrada no vuelve (ADR 0036)."""
+        shape = self.spec.shape
+        whole = (
+            sum(shape.layers[i].sides for i in self.standing)
+            if isinstance(shape, NestedShape)
+            else shape.line_count
+        )
+        return 0 < len(self.edges) < whole
+
+    @property
+    def missing(self) -> set[int]:
+        """Las líneas que le faltan y pueden volver."""
+        shape = self.spec.shape
+        if isinstance(shape, NestedShape):
+            layers = layer_edges(shape)
+            whole = {k for i in self.standing for k in layers[i]}
+        else:
+            whole = set(range(shape.line_count))
+        return whole - set(self.edges)
 
     def remove_edge(self, k: int) -> None:
         """Quita la línea `k`: una bala la golpeó.
@@ -187,7 +205,7 @@ class Enemy:
         centro de masa de las líneas que tiene ahora. La línea que vuelve corre ese
         centro hacia ella, así que `c' − c` sale con el signo contrario al de perderla, y
         ninguna línea se mueve en el plano."""
-        if k in self.edges or not 0 <= k < self.spec.shape.line_count:
+        if k not in self.missing:
             raise ValueError(f"restore_edge: la línea {k} no le falta a este enemigo")
         bisect.insort(self.edges, k)
         self.restored_at[k] = step

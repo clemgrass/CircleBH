@@ -5,7 +5,7 @@ import pygame
 from pygame.math import Vector2
 
 from circlebh.balance import BALANCE, CircleShape
-from circlebh.controls import StickSteps, menu_command
+from circlebh.controls import HandCommand, menu_command
 from circlebh.progress import ENEMY_NOTES, MILESTONES, Progress
 from circlebh.render.palette import Palette
 from circlebh.render.text import clock_text, draw_text
@@ -27,11 +27,12 @@ class Notebook:
     def __init__(self, progress: Progress) -> None:
         self.progress = progress
         self.page = 0
-        self._stick = StickSteps()
 
-    def handle_event(self, event: pygame.event.Event) -> bool:
+    def handle_event(
+        self, event: pygame.event.Event, moved: HandCommand | None
+    ) -> bool:
         """Cambia de página, o devuelve `True` si se pidió cerrar."""
-        match menu_command(event, self._stick):
+        match menu_command(event, moved):
             case "left" | "up":
                 self.page = (self.page - 1) % len(PAGES)
             case "right" | "down":

@@ -7,6 +7,7 @@ grabaron.
 """
 
 import bisect
+import itertools
 import json
 import random
 from collections import deque
@@ -135,10 +136,13 @@ def load_recording(path: Path) -> Recording:
 
 
 def save_new(recording: Recording, folder: Path) -> Path:
-    """Guarda `recording` en `folder` con un nombre que no pisa a otra: la semilla y
-    cuántas había de ella."""
-    count = len(list(folder.glob(f"{recording.seed}-*.json")))
-    path = folder / f"{recording.seed}-{count + 1}.json"
+    """Guarda `recording` en `folder` con un nombre que no pisa a otra: la semilla y el
+    primer número libre."""
+    path = next(
+        path
+        for n in itertools.count(1)
+        if not (path := folder / f"{recording.seed}-{n}.json").exists()
+    )
     save_recording(recording, path)
     return path
 

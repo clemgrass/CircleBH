@@ -47,6 +47,18 @@ def test_las_balas_le_pegan_al_jefe() -> None:
     assert len(boss.edges) < boss.spec.shape.line_count
 
 
+def test_el_jefe_del_benchmark_es_el_real_y_dispara() -> None:
+    # La Confirmación del ADR 0036.
+    world = boss_world()
+    [boss] = world.enemies
+    assert boss.spec is BALANCE.enemies["boss"]
+    balas = 0
+    for _ in range(300):
+        world.update(Vector2())
+        balas = max(balas, len(world.enemy_bullets))
+    assert balas > 20
+
+
 def test_el_arsenal_llena_el_plano_de_balas() -> None:
     # Lo encontró el afinado del #113: con cuatro armas y muchas balas, un paso costaba
     # más que un cuadro, y ningún escenario lo medía.

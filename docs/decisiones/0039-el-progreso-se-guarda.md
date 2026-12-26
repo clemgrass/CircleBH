@@ -23,6 +23,7 @@ Al cerrar el juego se perdía todo: no había récord que batir ni nada que comp
 - **No cambia las reglas.** Nada de lo guardado hace más fuerte al jugador, así que una semilla sigue dando la misma partida.
 - Se llena leyendo los eventos del mundo, como la medición (ADR 0030).
 - Un archivo roto o de otra versión no impide jugar: se empieza de cero y el viejo queda como `.roto`.
+- Si el archivo no se puede leer ni apartar, o no hay carpeta, se juega sin guardar. Así nunca se pisa lo que no se pudo leer.
 - La demo y las capturas no leen ni escriben.
 
 ### Consecuencias
@@ -32,7 +33,7 @@ Al cerrar el juego se perdía todo: no había récord que batir ni nada que comp
 
 ### Confirmación
 
-- Tests con una carpeta temporal: guardar y leer, un archivo roto y la demo que no escribe.
+- Tests con una carpeta temporal: guardar y leer, un archivo roto, uno sin permiso de lectura y la demo que no escribe.
 
 ## Pros y contras de las opciones
 

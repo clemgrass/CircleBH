@@ -13,6 +13,7 @@ from pygame.math import Vector2
 from circlebh.balance import BALANCE
 from circlebh.cli import RunOptions
 from circlebh.controls import (
+    HandCommand,
     axis_to_unit,
     combine,
     is_pause,
@@ -256,7 +257,9 @@ class GameScene:
             )
         )
 
-    def handle_event(self, event: pygame.event.Event) -> None:
+    def handle_event(
+        self, event: pygame.event.Event, moved: HandCommand | None
+    ) -> None:
         # En la demo no se lee la entrada: ni controles ni reinicio.
         if self.demo is not None:
             return
@@ -264,18 +267,20 @@ class GameScene:
             # Solo con el resumen ya a la vista: R o X a mitad de partida, o justo al
             # morir, no hacen nada. Así nadie se salta el tiempo que duró sin verlo.
             if self.dead_steps >= EFFECT_STEPS:
-                self._handle_end(event)
+                self._handle_end(event, moved)
         elif self.pause_menu is not None:
-            self._handle_pause(self.pause_menu, event)
+            self._handle_pause(self.pause_menu, event, moved)
         elif is_pause(event):
             self.pause_menu = MenuList(PAUSE_ITEMS)
         else:
-            self.hand.handle_event(self.world, event)
+            self.hand.handle_event(self.world, event, moved)
 
-    def _handle_pause(self, menu: MenuList, event: pygame.event.Event) -> None:
+    def _handle_pause(
+        self, menu: MenuList, event: pygame.event.Event, moved: HandCommand | None
+    ) -> None:
         if event.type == pygame.WINDOWFOCUSLOST:
             return
-        choice = -1 if is_pause(event) else menu.handle_event(event)
+        choice = -1 if is_pause(event) else menu.handle_event(event, moved)
         match choice:
             case 0 | -1:
                 self.pause_menu = None
@@ -290,8 +295,8 @@ class GameScene:
             case 3:
                 self.leave()
 
-    def _handle_end(self, event: pygame.event.Event) -> None:
-        match self.end_menu.handle_event(event):
+    def _handle_end(self, event: pygame.event.Event, moved: HandCommand | None) -> None:
+        match self.end_menu.handle_event(event, moved):
             case 0:
                 self.restart()
             case 1:

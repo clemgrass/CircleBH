@@ -37,23 +37,21 @@ def test_el_menu_se_mueve_con_flechas_letras_y_cruceta() -> None:
     boton = pygame.event.Event(
         pygame.CONTROLLERBUTTONDOWN, button=pygame.CONTROLLER_BUTTON_DPAD_DOWN
     )
-    stick = pygame.event.Event(
-        pygame.CONTROLLERAXISMOTION, axis=pygame.CONTROLLER_AXIS_LEFTY, value=30000
-    )
-    assert menu_command(apretar(pygame.K_DOWN), StickSteps()) == "down"
-    assert menu_command(apretar(pygame.K_s), StickSteps()) == "down"
-    assert menu_command(boton, StickSteps()) == "down"
-    assert menu_command(stick, StickSteps()) == "down"
+    abajo = eje(Y, 30000)
+    assert menu_command(apretar(pygame.K_DOWN), None) == "down"
+    assert menu_command(apretar(pygame.K_s), None) == "down"
+    assert menu_command(boton, None) == "down"
+    assert menu_command(abajo, StickSteps().command(abajo)) == "down"
 
 
 def test_el_menu_elige_y_vuelve() -> None:
-    assert menu_command(apretar(pygame.K_RETURN), StickSteps()) == "choose"
-    assert menu_command(apretar(pygame.K_ESCAPE), StickSteps()) == "back"
+    assert menu_command(apretar(pygame.K_RETURN), None) == "choose"
+    assert menu_command(apretar(pygame.K_ESCAPE), None) == "back"
 
 
 def test_una_tecla_cualquiera_no_mueve_el_menu() -> None:
     # Negativo: las cifras escriben la semilla.
-    assert menu_command(apretar(pygame.K_7, "7"), StickSteps()) is None
+    assert menu_command(apretar(pygame.K_7, "7"), None) is None
 
 
 @pytest.mark.parametrize("key", [pygame.K_ESCAPE, pygame.K_p])
@@ -297,9 +295,9 @@ def test_otras_entradas_no_son_de_la_mano(evento: pygame.event.Event) -> None:
     assert hand_command(evento) is None
 
 
-def eje(axis: int, value: int) -> pygame.event.Event:
+def eje(axis: int, value: int, control: int = 0) -> pygame.event.Event:
     return pygame.event.Event(
-        pygame.CONTROLLERAXISMOTION, instance_id=0, axis=axis, value=value
+        pygame.CONTROLLERAXISMOTION, instance_id=control, axis=axis, value=value
     )
 
 
@@ -335,6 +333,13 @@ def test_stick_de_lado_a_lado_mueve_en_cada_cruce() -> None:
     stick = StickSteps()
     assert stick.command(eje(X, 30000)) == "right"
     assert stick.command(eje(X, -30000)) == "left"
+
+
+def test_cada_control_lleva_su_stick() -> None:
+    # Borde: uno que se desconecta inclinado no le quita la primera orden al que sigue.
+    stick = StickSteps()
+    assert stick.command(eje(X, 30000, control=0)) == "right"
+    assert stick.command(eje(X, 30000, control=1)) == "right"
 
 
 def test_otros_ejes_no_mueven() -> None:

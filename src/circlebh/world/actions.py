@@ -528,8 +528,7 @@ class Regenerate(Action):
         self._left = max(0, self._left - 1)
         if self._left == 0:
             if enemy.wounded:
-                missing = set(range(enemy.spec.shape.line_count)) - set(enemy.edges)
-                k = min(missing)
+                k = min(enemy.missing)
                 enemy.restore_edge(k, context.steps)
                 events.append(Regrow(enemy, k))
                 self._left = self._interval

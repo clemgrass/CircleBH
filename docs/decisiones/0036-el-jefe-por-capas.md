@@ -35,6 +35,7 @@ Cómo ataca:
 
 - **La figura `nested`** es una lista de capas, de afuera hacia adentro. Cada una trae sus lados, su escala y `holds`, la fracción de líneas con que ya no se sostiene.
 - **Al llegar a `holds · lados`, la capa se quiebra:** caen sus demás líneas y salen los enemigos que diga la capa. Nada protege a las de adentro: una bala que pasa por un hueco les pega.
+- **Una capa quebrada no vuelve.** Un regenerador cura solo las que siguen en pie.
 - **El ataque `barrage`** tiene una fase por capa quebrada. Cada fase dispara `Cₙ` puntos en los golpes de `E(k, 16)`, gira entre un golpe y otro y puede reflejarse. Calla unos compases entre rondas, y cada fase nueva parte callada: ese silencio es el aviso.
 - **Se queda cerca.** Orbita al jugador en vez de perseguirlo. Cuando perseguía, bastaba correr en línea recta para que no disparara nunca: en 126 peleas medidas no ganó ninguna (ADR 0041).
 - **Sus balas son apenas más lentas que el jugador.** Correr siempre sirve de último recurso, pero no de plan.
@@ -51,7 +52,8 @@ Cómo ataca:
 - Un test quita líneas hasta `holds` y comprueba que caen las demás de esa capa y ninguna de otra.
 - Un test comprueba que una bala pasa por un hueco de la capa de afuera y golpea la de adentro.
 - Un test comprueba que los disparos caen solo en los golpes de `E(k, 16)`, y nunca en el silencio.
-- `poe benchmark` mide al jefe real.
+- Un test comprueba que una línea suelta no revive una capa quebrada.
+- `poe benchmark` mide al jefe real, y un test lo comprueba.
 
 ## Pros y contras de las opciones
 

@@ -1,8 +1,8 @@
 """Mide los milisegundos por paso de `World.update` en escenarios cargados (ADR 0006).
 
 - **enjambre:** 300 hexágonos apretados alrededor del jugador quieto (ADR 0021).
-- **jefe:** un enemigo de 100 líneas, solo y al alcance del arma, para medir las balas
-  contra muchas líneas (ADR 0020).
+- **jefe:** el del balance, solo y al alcance del arma, para medir las balas contra
+  muchas líneas y su ataque (ADR 0020 y 0036).
 - **infinito:** `max_alive` cuerpos del mazo del infinito, con sus ataques, que es lo
   que fija el tope (decisión 73).
 - **infinito-tarde:** lo mismo, con la rapidez en su tope y el triple de cadencia, que
@@ -72,17 +72,9 @@ def swarm_world() -> World:
 
 
 def boss_world() -> World:
-    """Un enemigo quieto de 100 líneas a 300 unidades: el único blanco del arma."""
+    """El jefe del balance a 300 unidades, con sus 300 líneas y su ataque (ADR 0036)."""
     world = World(QUIET, random.Random(1), lethal=False)
-    hexagon = QUIET.enemies["hexagon"]
-    boss = replace(
-        hexagon,
-        shape=StarPolygonShape(vertices=100, steps=(1,)),
-        radius=200.0,
-        charge_per_line=0.0,
-        patterns=(),
-    )
-    world.enemies = [Enemy(boss, Vector2(300, 0))]
+    world.enemies = [Enemy(QUIET.enemies["boss"], Vector2(300, 0))]
     return world
 
 

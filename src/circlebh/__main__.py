@@ -141,9 +141,8 @@ def run_window(options: RunOptions, settings: Settings) -> None:
     pygame.display.set_caption("CircleBH")
     clock = pygame.time.Clock()
     step_clock = FixedStepClock()
-    # La demo no lee ni escribe el progreso (ADR 0039).
-    store = None if options.demo else ProgressStore(default_path())
-    app = App(options, settings, store)
+    path = default_path()
+    app = App(options, settings, None if path is None else ProgressStore(path))
     windowed: tuple[int, int] | None = None
 
     last = time.perf_counter()

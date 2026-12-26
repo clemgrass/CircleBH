@@ -43,13 +43,13 @@ Con `poe benchmark` (600 pasos), el enjambre pasó de 17,34 a 12,97 ms, y el inf
 | Herramienta | Python 3.14 | Qué muestra | Probada aquí |
 |---|---|---|---|
 | `cProfile` | viene incluida | cuántas llamadas y cuánto tarda cada función | sí: de aquí sale la tabla de arriba |
-| `perf` + `python -X perf` | viene incluida (Linux) | muestreo, también dentro de SDL | `perf` 7.2 está instalado; su uso con el juego, **(no verificado)** |
+| `perf` + `python -X perf` | viene incluida (Linux) | muestreo, también dentro de SDL | no se pudo: `perf` 7.2 está instalado, pero la sesión donde se probó no deja abrir eventos (`Failure to open any events for recording`) |
 | py-spy 0.4.4 (2026-11-19) | su README de la 0.4.2 lo lista | muestreo desde afuera, sin frenar la partida | **(no verificado)** |
 | Scalene 2.4.0 (2026-10-23) | trae rueda para 3.14 | CPU y memoria por línea | **(no verificado)** |
 | pyinstrument 5.1.4 (2026-11-27) | trae rueda para 3.14 | árbol de llamadas por muestreo | **(no verificado)** |
 | line_profiler 5.1.0 (2026-10-18) | trae rueda para 3.14 | tiempo por línea de lo que marcas | **(no verificado)** |
 
-Las externas no se probaron porque instalar paquetes lo decide y lo hace el autor (`AGENTS.md`).
+Las externas no se probaron porque instalar paquetes lo decide y lo hace el autor (`AGENTS.md`). Por eso #84 queda abierto: pide cada candidato probado.
 
 **Recomendación:**
 - **Para el paso de `world`:** `cProfile`. Es exacto en cuántas llamadas hay, que es lo que mostró los tres problemas del enjambre. Exagera el costo de las funciones muy cortas, así que lo que diga se confirma con `poe benchmark`.

@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 import pygame
 
 from circlebh.balance import BALANCE
-from circlebh.controls import StickSteps, edit_seed, menu_command, seed_in
+from circlebh.controls import HandCommand, edit_seed, menu_command, seed_in
 from circlebh.pilot import DodgingPilot, choose_at_random
 from circlebh.progress import Progress
 from circlebh.render.filters import apply_filter
@@ -47,12 +47,14 @@ class MenuList:
     def __init__(self, items: Sequence[str]) -> None:
         self.items = list(items)
         self.selected = 0
-        self._stick = StickSteps()
 
-    def handle_event(self, event: pygame.event.Event) -> int | None:
-        """Mueve la elección con `event`. Devuelve el índice si se eligió, −1 si se pidió
-        volver, y `None` si no pasó nada de eso."""
-        match menu_command(event, self._stick):
+    def handle_event(
+        self, event: pygame.event.Event, moved: HandCommand | None
+    ) -> int | None:
+        """Mueve la elección con `event`, o con la orden `moved` que dio el stick.
+        Devuelve el índice si se eligió, −1 si se pidió volver, y `None` si no pasó nada
+        de eso."""
+        match menu_command(event, moved):
             case "up" | "left":
                 self.selected = (self.selected - 1) % len(self.items)
             case "down" | "right":
@@ -139,14 +141,16 @@ class MenuScene:
         self.dead_steps = 0
         self.sound.start_game(seed)
 
-    def handle_event(self, event: pygame.event.Event) -> None:
+    def handle_event(
+        self, event: pygame.event.Event, moved: HandCommand | None
+    ) -> None:
         if self.notebook is not None:
-            if self.notebook.handle_event(event):
+            if self.notebook.handle_event(event, moved):
                 self.notebook = None
             return
         if self._edit_seed(event):
             return
-        match self.menu.handle_event(event):
+        match self.menu.handle_event(event, moved):
             case 0:
                 self._play(None)
             case 1 if self.seed_text:

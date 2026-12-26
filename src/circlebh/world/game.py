@@ -348,7 +348,7 @@ class World:
             self.events.append(Spawn(enemy))
         merged = self.merge.present
         self.enemies = self.merge.update(
-            self._steps, self.enemies, self.player.position
+            self._steps, self.enemies, self.player.position, self.player.radius
         )
         if self.merge.present is not None and self.merge.present is not merged:
             self.events.append(Spawn(self.merge.present))

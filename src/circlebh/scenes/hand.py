@@ -21,7 +21,7 @@ from dataclasses import replace
 
 import pygame
 
-from circlebh.controls import HandCommand, StickSteps, hand_command
+from circlebh.controls import HandCommand, hand_command
 from circlebh.pilot import pick_at_random
 from circlebh.render.cards import CardPose, CardView, HandPose, card_views, draw_hand
 from circlebh.render.palette import Palette
@@ -77,7 +77,6 @@ class HandScene:
         """Cuántos pasos de escena dura el arranque."""
         self._resume_step: int | None = None
         """Pasos de escena desde que empezó el arranque, o `None` si no hay uno."""
-        self.stick = StickSteps()
         self.selected = 0
         self._shown: tuple[Offer, ...] = ()
         """La mano que está dibujada. Si el mundo trae otra, se arma de nuevo."""
@@ -162,11 +161,14 @@ class HandScene:
             return resume_rate(self._resume_step, self._resume_total)
         return 1.0
 
-    def handle_event(self, world: World, event: pygame.event.Event) -> None:
-        """Las teclas, los botones y el stick, si la mano está abierta."""
+    def handle_event(
+        self, world: World, event: pygame.event.Event, moved: HandCommand | None
+    ) -> None:
+        """Las teclas, los botones y el stick, si la mano está abierta. `moved` es la
+        orden que dio el stick con este evento."""
         if not world.hand or self.demo:
             return
-        command = hand_command(event) or self.stick.command(event)
+        command = hand_command(event) or moved
         if command is not None:
             self._lay_out(world)
             self.command(world, command)

@@ -21,9 +21,10 @@ from circlebh.world.director import bar_at, start_from
 from circlebh.world.enemy import Enemy
 from circlebh.world.enemy_bullets import EnemyBullet
 from circlebh.world.euclid import SIXTEENTHS, euclid
-from circlebh.world.events import Death, ExperienceDrop, LayerBroken, Spawn
+from circlebh.world.events import Death, ExperienceDrop, LayerBroken, Regrow, Spawn
 from circlebh.world.figures import check_shapes
 from circlebh.world.game import World
+from circlebh.world.regrowth import absorb
 
 JEFE = BALANCE.enemies["boss"]
 assert isinstance(JEFE.shape, NestedShape)
@@ -108,6 +109,31 @@ def test_la_capa_se_quiebra_al_llegar_a_su_limite() -> None:
     assert enemy.broken == 1
     # Borde: no se quiebra dos veces.
     assert crumble(enemy) == []
+
+
+def test_una_capa_quebrada_no_vuelve_con_un_regenerador() -> None:
+    # Lo encontró la revisión: una línea suelta revivía la capa de afuera, y el jefe
+    # seguía vivo con todas sus capas quebradas.
+    enemy = jefe()
+    dejar(enemy, 0, limite(0))
+    crumble(enemy)
+    assert not enemy.wounded
+    suelta = Enemy(BALANCE.enemies["stray_line"], Vector2(enemy.position))
+    assert absorb([enemy, suelta], step=1) == ([], [])
+
+
+def test_una_capa_en_pie_si_se_cura() -> None:
+    # Borde: con la de afuera quebrada, vuelve la línea que falta de la que sigue.
+    enemy = jefe()
+    dejar(enemy, 0, limite(0))
+    crumble(enemy)
+    enemy.remove_edge(capa(1)[3])
+    assert enemy.wounded
+    suelta = Enemy(BALANCE.enemies["stray_line"], Vector2(enemy.position))
+    [event], absorbidas = absorb([enemy, suelta], step=1)
+    assert isinstance(event, Regrow)
+    assert event.edge == capa(1)[3]
+    assert absorbidas == [suelta]
 
 
 def test_la_capa_aguanta_sobre_su_limite() -> None:

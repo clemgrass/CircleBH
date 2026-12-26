@@ -6,6 +6,7 @@ from dataclasses import replace
 import pygame
 
 from circlebh.cli import RunOptions
+from circlebh.controls import StickSteps
 from circlebh.progress import Progress, ProgressStore
 from circlebh.render.palette import DARK
 from circlebh.scenes.game import Gamepads, GameScene
@@ -24,11 +25,13 @@ class App:
     ) -> None:
         self.options = options
         self.settings = settings
-        self.store = store
-        self.progress = store.load() if store is not None else Progress()
+        # La demo no lee ni escribe el progreso (ADR 0039).
+        self.store = None if options.demo else store
+        self.progress = Progress() if self.store is None else self.store.load()
         self.palette = DARK.inverted() if settings.accessibility.invert_colors else DARK
         self.sound = Soundtrack(options, settings)
         self.gamepads = None if options.demo else Gamepads()
+        self.stick = StickSteps()
         self.running = True
         self.scene: MenuScene | GameScene
         if options.demo:
@@ -91,4 +94,4 @@ class App:
             return
         if self.gamepads is not None:
             self.gamepads.handle_event(event)
-        self.scene.handle_event(event)
+        self.scene.handle_event(event, self.stick.command(event))

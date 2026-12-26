@@ -83,6 +83,17 @@ def test_grabar_dos_veces_la_misma_semilla_no_pisa_la_primera(tmp_path: Path) ->
     assert load_folder(folder) == [recording, recording]
 
 
+def test_borrar_una_grabacion_no_hace_pisar_otra(tmp_path: Path) -> None:
+    # Lo encontró la revisión: el nombre salía de contar, y al borrar la primera, la
+    # siguiente caía sobre la segunda.
+    _, recording = jugar(1)
+    first, second = save_new(recording, tmp_path), save_new(recording, tmp_path)
+    first.unlink()
+    other = replace(recording, intents=())
+    assert save_new(other, tmp_path) != second
+    assert load_recording(second) == recording
+
+
 def test_una_carpeta_sin_grabaciones_da_una_lista_vacia(tmp_path: Path) -> None:
     assert load_folder(tmp_path / "no-existe") == []
 

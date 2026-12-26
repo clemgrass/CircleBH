@@ -3,6 +3,7 @@ hitos. Todo sale de los eventos del mundo, y nada cambia la partida."""
 
 import json
 import random
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 from pygame.math import Vector2
 
 from circlebh.balance import BALANCE, NoPrice
+from circlebh.cli import parse_args
 from circlebh.progress import (
     ENEMY_NOTES,
     HOME_REACH,
@@ -17,8 +19,11 @@ from circlebh.progress import (
     Progress,
     ProgressStore,
     RunLog,
+    default_path,
     record,
 )
+from circlebh.scenes.app import App
+from circlebh.settings import load_settings
 from circlebh.world.cards import Offer
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import (
@@ -153,6 +158,16 @@ def test_por_un_pelo_pide_durar_despues_del_ultimo_anillo() -> None:
     assert "last_ring" in cumplidos(log, world)
 
 
+def test_por_un_pelo_se_corta_al_ganar_otro_anillo() -> None:
+    # Negativo: con un anillo de nuevo, ya no es por un pelo.
+    log, world = RunLog(), mundo()
+    anotar(log, world, RingBroken(0, enemigo("hexagon")))
+    world.take(Offer("ring", "", 1.0))
+    world._steps = 60 * 60
+    anotar(log, world)
+    assert "last_ring" not in cumplidos(log, world)
+
+
 def test_la_misma_semilla_otra_vez() -> None:
     log, world = RunLog(), mundo()
     primera = record(Progress(), log, world, seed=7)
@@ -249,6 +264,58 @@ def test_no_poder_escribir_no_corta_la_partida(
     path.mkdir()
     ProgressStore(path).save(Progress())
     assert "progreso" in capsys.readouterr().err
+
+
+def test_lo_que_no_se_pudo_leer_no_se_pisa(tmp_path: Path) -> None:
+    # Lo encontró la revisión: un archivo sin permiso de lectura se tomaba por vacío, y
+    # al terminar la partida se perdía todo lo guardado.
+    path = tmp_path / "progreso.json"
+    ProgressStore(path).save(replace(Progress(), games=50))
+    path.chmod(0o000)
+    store = ProgressStore(path)
+    assert store.load() == Progress()
+    store.save(replace(Progress(), games=1))
+    path.chmod(0o600)
+    assert ProgressStore(path).load().games == 50
+
+
+def test_un_archivo_roto_que_no_se_puede_apartar_no_impide_jugar(
+    tmp_path: Path,
+) -> None:
+    # Negativo: donde iría el `.roto` hay una carpeta, así que cambiarle el nombre falla.
+    path = tmp_path / "progreso.json"
+    path.write_text("{", encoding="utf-8")
+    (tmp_path / "progreso.json.roto").mkdir()
+    store = ProgressStore(path)
+    assert store.load() == Progress()
+    store.save(Progress())
+    assert path.read_text(encoding="utf-8") == "{"
+
+
+def test_sin_carpeta_de_datos_se_juega_sin_guardar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Negativo: la carpeta de datos cuelga de un archivo, así que no se puede crear.
+    # Fuera de Linux, SDL no lee `XDG_DATA_HOME`: ahí solo se ve que no lanza.
+    archivo = tmp_path / "archivo"
+    archivo.write_text("", encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(archivo))
+    assert default_path() is None or sys.platform != "linux"
+
+
+def test_la_demo_no_lee_ni_escribe_el_progreso(tmp_path: Path) -> None:
+    # La Confirmación del ADR 0039.
+    path = tmp_path / "progreso.json"
+    ProgressStore(path).save(replace(Progress(), games=5))
+    antes = path.read_text(encoding="utf-8")
+    settings = load_settings()
+    settings = replace(settings, audio=replace(settings.audio, music=False))
+    app = App(parse_args(["--demo", "--seed", "1"]), settings, ProgressStore(path))
+    for _ in range(60):
+        app.scene.step()
+    app.close()
+    assert app.progress.games == 0
+    assert path.read_text(encoding="utf-8") == antes
 
 
 def test_guardar_no_deja_archivos_a_medias(tmp_path: Path) -> None:
