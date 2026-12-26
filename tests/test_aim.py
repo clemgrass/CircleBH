@@ -111,6 +111,27 @@ def test_orden_sin_enemigos_no_hay_objetivo() -> None:
         assert ranked_target(Vector2(), [], 0, orden) is None  # type: ignore[arg-type]
 
 
+BUMERAN = con_termino(
+    POINT, AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 0.0, -90.0))
+)
+"""Llega a 250, `v²/(4c)`, y vuelve: pasa por el jugador y sigue de largo."""
+
+
+def test_bumeran_apunta_de_frente_al_que_no_alcanza() -> None:
+    # Lo encontró la foto del README: a 1000, el primer cruce es a la vuelta, por
+    # detrás del jugador y más allá del alcance (700). El punto ya no existe ahí.
+    objetivo = Vector2(1000, 0)
+    u = aim_direction(BUMERAN, Vector2(), objetivo, Vector2())
+    assert angulo_entre(u, objetivo) < 1e-12
+
+
+def test_bumeran_que_vuelve_dentro_del_alcance_si_dispara_al_reves() -> None:
+    # Borde: a 400, el cruce a la vuelta sí ocurre. Es la única forma de pegarle.
+    objetivo = Vector2(400, 0)
+    u = aim_direction(BUMERAN, Vector2(), objetivo, Vector2())
+    assert angulo_entre(u, -objetivo) < 1e-6
+
+
 def test_mina_que_no_llega_apunta_a_donde_esta() -> None:
     # Negativo: una mina a 150 nunca cruza a un enemigo a 400; apunta hacia él.
     mina = replace(

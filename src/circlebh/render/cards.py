@@ -11,6 +11,7 @@ Los tamaños van en unidades del plano, así que escalan con la cámara.
 """
 
 import math
+import re
 from dataclasses import dataclass
 
 import pygame
@@ -90,12 +91,36 @@ FAMILY_NAMES = {
 """El tipo que muestra la tarjeta arriba, por su `family`."""
 
 SYMBOLS = {
+    "path.advance.coefficients[0]": "c₀",
     "path.advance.coefficients[1]": "v",
+    "path.advance.coefficients[2]": "c₂",
+    "path.harmonic.amplitude": "A",
+    "path.spin.omega": "Ω",
+    "path.pursuit.turn": "ωmáx",
+    "path.charge.charge": "q",
+    "birth.aim.radius": "ρ",
+    "birth.cadence.hits": "k",
     "birth.cadence.seconds": "cooldown",
+    "birth.copies.parallel.distance": "d",
+    "birth.spread.count": "n",
+    "birth.spread.width": "α",
+    "hit.bounce.count": "rebotes",
+    "hit.chain.count": "saltos",
+    "hit.chain.radius": "ρ",
+    "hit.orbit.seconds": "T",
+    "hit.pierce.count": "atraviesa",
+    "hit.push.strength": "μ",
+    "hit.refract.count": "refracciones",
+    "hit.split.count": "m",
+    "hit.split.depth": "divisiones",
+    "end.count": "al final",
     "reach": "alcance",
     "lifetime": "duración",
     "tau": "τ",
+    "payload.growth": "crece",
     "payload.lines": "líneas",
+    "trail.gap": "Δ",
+    "trail.lifetime": "L",
     "speed": "speed",
     "radius": "r",
     "charge": "q",
@@ -106,7 +131,15 @@ SYMBOLS = {
 }
 """Cómo se escribe cada campo en el reverso. Uno que no está aquí va con su ruta."""
 
-UNITS = {"birth.cadence.seconds": " s", "tau": " s", "lifetime": " s"}
+UNITS = {
+    "birth.cadence.seconds": " s",
+    "hit.orbit.seconds": " s",
+    "lifetime": " s",
+    "payload.growth": "/s",
+    "tau": " s",
+    "trail.gap": " s",
+    "trail.lifetime": " s",
+}
 """Las unidades que se escriben después del valor."""
 
 PLAYER_FORMULAS = {
@@ -115,7 +148,7 @@ PLAYER_FORMULAS = {
     "charge": "F = k·q·Q / d²",
     "rerolls": "cambiar la mano entera",
     "banishes": "sacar una tarjeta",
-    "rings": "rᵢ = r₀ + i·Δ",
+    "rings": "r(i) = r₀ + i·Δ",
     "burst": "r(t) = r₀ + v·t",
 }
 """La fórmula del reverso de una tarjeta del jugador, por el campo que cambia."""
@@ -137,6 +170,8 @@ class CardView:
     spec: CardSpec
     weapon: WeaponSpec | None
     """El arma como quedaría con la tarjeta puesta, o `None` en las del jugador."""
+    before: WeaponSpec | None
+    """El arma como está ahora, o `None` si no la tienes."""
     label: str
     """A qué arma va, como `f₂` (ADR 0033). `""` en las del jugador."""
     player: PlayerSpec
@@ -191,14 +226,18 @@ def card_views(world: World) -> list[CardView]:
         )
         if isinstance(spec.change, PlayerChange):
             changes = _diff(_player_numbers(before), _player_numbers(after))
-            views.append(CardView(spec, None, "", after.player, rings, changes, bar))
+            views.append(
+                CardView(spec, None, None, "", after.player, rings, changes, bar)
+            )
             continue
         weapon = after.weapons[offer.weapon]
         old = before.weapons.get(offer.weapon)
         changes = () if old is None else _diff(dump(old), dump(weapon))
         # "f2" se lee `f₂`.
         label = offer.weapon.translate(SUBSCRIPTS)
-        views.append(CardView(spec, weapon, label, after.player, rings, changes, bar))
+        views.append(
+            CardView(spec, weapon, old, label, after.player, rings, changes, bar)
+        )
     return views
 
 
@@ -310,35 +349,106 @@ def _draw_front(
 def _draw_back(
     surface: pygame.Surface, view: CardView, viewport: Viewport, palette: Palette
 ) -> None:
-    """La fórmula, lo que cambia (lo viejo tachado y lo nuevo subrayado) y el precio."""
+    """La fórmula y lo que hace el arma en cada momento, los números que cambian (el viejo
+    tachado) y el precio. Lo nuevo va subrayado."""
     fg = palette.foreground
     _centered(surface, FAMILY_NAMES[view.spec.family], 16, 0.08, viewport, fg)
+    old: set[str] = set()
     match view.spec.change:
         case PlayerChange(field=field):
-            formula = PLAYER_FORMULAS[field]
-            lines: list[str] = []
+            texts = [(PLAYER_FORMULAS[field], 20)]
+            old = {_core(piece) for piece in _pieces(PLAYER_FORMULAS[field])}
         case _:
             assert view.weapon is not None
-            formula = weapon_formula(view.weapon, view.label)
-            lines = [
-                birth_formula(view.weapon),
-                path_notes(view.weapon),
-                hit_notes(view.weapon),
-                end_notes(view.weapon),
-            ]
-    _centered(surface, formula, 20, 0.2, viewport, fg)
-    height = 0.27
-    for line in lines:
-        if line:
-            _centered(surface, line, 15, height, viewport, fg)
-            height += 0.06
-    y = max(0.42, height + 0.06)
+            texts = _weapon_texts(view.weapon, view.label)
+            # Un arma nueva es nueva entera: subrayarla no diría nada.
+            for text, _ in _weapon_texts(view.before or view.weapon, view.label):
+                old |= {_core(piece) for piece in _pieces(text)}
+    fit = surface.get_width() * TEXT_FIT
+    rows = [
+        (row, size)
+        for text, size in texts
+        for row in _wrapped(_pieces(text), font(viewport.width(size)), fit)
+    ]
+    # Con un arma muy compuesta, las líneas se achican para no pisar el precio.
+    squeeze = min(1.0, 0.64 / (0.06 * (len(rows) + 2 * len(view.changes))))
+    step = 0.06 * squeeze
+    y = 0.18
+    for row, size in rows:
+        _draw_row(surface, row, size * squeeze, old, y, viewport, palette)
+        y += step
+    y += step / 2
+    if squeeze == 1.0:
+        # Con espacio de sobra, los números quedan siempre a la misma altura.
+        y = max(0.42, y)
     for change in view.changes:
         _draw_change(surface, change, y, viewport, palette)
-        y += 0.11
+        y += min(0.11, 2 * step)
     if isinstance(view.spec.change, NewWeaponChange):
         _centered(surface, "un arma más", 18, y, viewport, fg)
     _centered(surface, price_text(view.spec.price), 16, 0.88, viewport, fg)
+
+
+def _weapon_texts(spec: WeaponSpec, name: str) -> list[tuple[str, int]]:
+    """La fórmula de `spec` y una línea por cada momento que no es el del punto, cada
+    una con el tamaño de su letra."""
+    notes = (birth_formula(spec), path_notes(spec), hit_notes(spec), end_notes(spec))
+    return [(weapon_formula(spec, name), 20)] + [(note, 15) for note in notes if note]
+
+
+def _pieces(text: str) -> list[str]:
+    """`text` partido antes de cada `+` y de cada `·` entre espacios, que es donde se
+    puede cortar una línea. La fase de un `sin(k₁t + φ₁)` no se separa."""
+    return re.split(r" (?=\+ (?!φ)|· )", text)
+
+
+def _core(piece: str) -> str:
+    """Lo que dice una pieza sin sus signos: el mismo término es el mismo aunque se sume
+    otro a su lado y cambien los paréntesis."""
+    bare = re.sub(r"^[+·] |^\w+: |·û|·n̂|[()\[\]]", "", piece)
+    return bare.strip()
+
+
+def _wrapped(
+    pieces: list[str], letters: pygame.font.Font, fit: float
+) -> list[list[str]]:
+    """Las piezas en líneas que caben en `fit` píxeles, llenando cada una. Una línea puede
+    partir con `+`, pero no con el `·` que separa dos notas."""
+    rows: list[list[str]] = [[]]
+    for piece in pieces:
+        if rows[-1] and letters.size(" ".join([*rows[-1], piece]))[0] > fit:
+            rows.append([piece.removeprefix("· ")])
+        else:
+            rows[-1].append(piece)
+    return rows
+
+
+def _draw_row(
+    surface: pygame.Surface,
+    pieces: list[str],
+    size: float,
+    old: set[str],
+    height: float,
+    viewport: Viewport,
+    palette: Palette,
+) -> None:
+    """Una línea del reverso, centrada, con las piezas que no están en `old`
+    subrayadas. Si una sola pieza no cabe, la línea se achica."""
+    letters = font(viewport.width(size))
+    fg = palette.foreground
+    row = letters.render(" ".join(pieces), True, fg)
+    under = row.get_height() * 0.92
+    for index, piece in enumerate(pieces):
+        if _core(piece) in old:
+            continue
+        left = letters.size("".join(p + " " for p in pieces[:index]))[0]
+        right = left + letters.size(piece)[0]
+        pygame.draw.line(row, fg, (left, under), (right, under), viewport.width(1.5))
+    fit = surface.get_width() * TEXT_FIT
+    if row.get_width() > fit:
+        row = pygame.transform.smoothscale_by(row, fit / row.get_width())
+    x = (surface.get_width() - row.get_width()) / 2
+    surface.blit(row, (x, surface.get_height() * height - row.get_height() / 2))
 
 
 def _draw_change(
@@ -659,10 +769,14 @@ def _diff(old: Json, new: Json) -> tuple[Change, ...]:
         ):
             continue
         assert isinstance(was, int | float) and isinstance(value, int | float)
-        unit = UNITS.get(path, "")
-        changes.append(
-            Change(SYMBOLS.get(path, path), number(was) + unit, number(value) + unit)
-        )
+        # `path.harmonic#2.amplitude` es el `A₂` de la fórmula.
+        plain, repeated = re.subn(r"#\d+", "", path)
+        order = _sub(int(path.split("#")[1].split(".")[0])) if repeated else ""
+        if plain == "path.harmonic.amplitude" and not repeated:
+            order = _sub(1)
+        unit = UNITS.get(plain, "")
+        name = SYMBOLS.get(plain, plain) + order
+        changes.append(Change(name, number(was) + unit, number(value) + unit))
     return tuple(changes)
 
 

@@ -18,7 +18,7 @@ from circlebh.world.terms import offset_at
 
 AIM_HORIZON = 10.0
 """Hasta cuántos segundos busca `aim_direction` el cruce, si el arma no tiene duración.
-Como `intercept`, no mira el alcance: apunta a donde se cruzarían aunque sea más allá."""
+Como `intercept`, busca también más allá del alcance."""
 
 BISECTIONS = 40
 """Cuántas veces parte en dos el paso en que se cruzan: `STEP / 2⁴⁰` es del orden de
@@ -36,6 +36,10 @@ def aim_direction(
     `x̂` girado en `ángulo(d + v·t) − ángulo(o(t))`. El cruce se busca de paso en paso, y
     se afina con bisección. Sin cruce, como una mina que no llega o un objetivo que se
     escapa, apunta a donde está el objetivo.
+
+    Si el cruce queda más allá del alcance, el punto se apaga antes de llegar. Ahí el
+    ángulo de `o(t)` no cuenta y `û` va derecho al cruce: si no, un bumerán le dispararía
+    al revés a un enemigo lejano, buscando un cruce a la vuelta que no va a ocurrir.
     """
     d = target - origin
 
@@ -52,7 +56,9 @@ def aim_direction(
             offset = offset_at(spec, t)
             if offset.length_squared() == 0 or meeting.length_squared() == 0:
                 break
-            angle = math.atan2(meeting.y, meeting.x) - math.atan2(offset.y, offset.x)
+            angle = math.atan2(meeting.y, meeting.x)
+            if offset.length() <= spec.reach:
+                angle -= math.atan2(offset.y, offset.x)
             return Vector2(math.cos(angle), math.sin(angle))
         before = after
     return d.normalize()
