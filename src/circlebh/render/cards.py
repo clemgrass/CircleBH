@@ -62,6 +62,7 @@ from circlebh.viewport import Viewport
 from circlebh.world.birth import copy_variants, shot_interval, spread_directions
 from circlebh.world.cards import Loadout, apply
 from circlebh.world.game import World
+from circlebh.world.prices import price_text
 from circlebh.world.terms import offset_at
 
 CARD_SIZE = (300.0, 420.0)
@@ -107,6 +108,8 @@ SYMBOLS = {
     "charge": "q",
     "rerolls": "rerolls",
     "banishes": "banishes",
+    "rings": "anillos",
+    "burst": "reventón",
 }
 """Cómo se escribe cada campo en el reverso. Uno que no está aquí va con su ruta."""
 
@@ -119,6 +122,8 @@ PLAYER_FORMULAS = {
     "charge": "F = k·q·Q / d²",
     "rerolls": "cambiar la mano entera",
     "banishes": "sacar una tarjeta",
+    "rings": "rᵢ = r₀ + i·Δ",
+    "burst": "r(t) = r₀ + v·t",
 }
 """La fórmula del reverso de una tarjeta del jugador, por el campo que cambia."""
 
@@ -143,6 +148,8 @@ class CardView:
     """A qué arma va, como `f₂` (ADR 0033). `""` en las del jugador."""
     player: PlayerSpec
     """El jugador como quedaría."""
+    rings: tuple[float, ...]
+    """El radio de cada anillo que tendría."""
     changes: tuple[Change, ...]
     """Lo que cambia, para el reverso."""
     bar_seconds: float
@@ -180,21 +187,25 @@ class HandPose:
 def card_views(world: World) -> list[CardView]:
     """Lo que muestra cada tarjeta de la mano de `world`, con la tarjeta puesta."""
     before = world.loadout
+    spacing = world.balance.rings.spacing
     bar = 4 * 60 / world.balance.director.bpm
     views = []
     for offer in world.hand:
         spec = world.balance.cards[offer.card]
         after = apply(offer, before, world.balance.cards)
+        rings = tuple(
+            after.player.radius + i * spacing for i in range(1, after.rings + 1)
+        )
         if isinstance(spec.change, PlayerChange):
             changes = _diff(_player_numbers(before), _player_numbers(after))
-            views.append(CardView(spec, None, "", after.player, changes, bar))
+            views.append(CardView(spec, None, "", after.player, rings, changes, bar))
             continue
         weapon = after.weapons[offer.weapon]
         old = before.weapons.get(offer.weapon)
         changes = () if old is None else _diff(dump(old), dump(weapon))
         # "f2" se lee `f₂`.
         label = offer.weapon.translate(SUBSCRIPTS)
-        views.append(CardView(spec, weapon, label, after.player, changes, bar))
+        views.append(CardView(spec, weapon, label, after.player, rings, changes, bar))
     return views
 
 
@@ -300,7 +311,7 @@ def _draw_front(
         label = font(viewport.width(22)).render(view.label, True, fg)
         surface.blit(label, box.topleft)
     else:
-        _draw_player_preview(surface, box, view.player, viewport, time, palette)
+        _draw_player_preview(surface, box, view, viewport, time, palette)
 
 
 def _draw_back(
@@ -334,7 +345,7 @@ def _draw_back(
         y += 0.11
     if isinstance(view.spec.change, NewWeaponChange):
         _centered(surface, "un arma más", 18, y, viewport, fg)
-    _centered(surface, "precio: ninguno", 16, 0.88, viewport, fg)
+    _centered(surface, price_text(view.spec.price), 16, 0.88, viewport, fg)
 
 
 def _draw_change(
@@ -433,13 +444,14 @@ def _preview_directions(spec: WeaponSpec) -> list[Vector2]:
 def _draw_player_preview(
     surface: pygame.Surface,
     box: pygame.Rect,
-    player: PlayerSpec,
+    view: CardView,
     viewport: Viewport,
     time: float,
     palette: Palette,
 ) -> None:
-    """El jugador como quedaría: va y vuelve a su rapidez, con su radio, y tres puntos
-    de experiencia caen hacia él tanto más rápido cuanto más carga tiene."""
+    """El jugador como quedaría: va y vuelve a su rapidez, con su radio y sus anillos, y
+    tres puntos de experiencia caen hacia él tanto más rápido cuanto más carga tiene."""
+    player = view.player
     units = box.width / 400
     """Píxeles por unidad del plano dentro de la caja: la caja mide 400 de ancho."""
     span = 150.0
@@ -449,6 +461,9 @@ def _draw_player_preview(
     x = span * (4 * abs(phase - 0.5) - 1)
     center = Vector2(box.centerx + x * units, box.centery)
     pygame.draw.circle(surface, palette.foreground, center, player.radius * units)
+    for radius in view.rings:
+        width = viewport.width(1.5)
+        pygame.draw.circle(surface, palette.foreground, center, radius * units, width)
     pull = abs(player.charge) / 14 * 0.5
     fall = (time * pull) % 1
     for corner in (box.topleft, box.topright, box.bottomleft):
@@ -660,7 +675,12 @@ def _player_numbers(state: Loadout) -> dict[str, Json]:
     """Los números del jugador que una tarjeta puede cambiar, con sus usos."""
     numbers = dump(state.player)
     assert isinstance(numbers, dict)
-    return numbers | {"rerolls": state.rerolls, "banishes": state.banishes}
+    return numbers | {
+        "rerolls": state.rerolls,
+        "banishes": state.banishes,
+        "rings": state.rings,
+        "burst": state.burst,
+    }
 
 
 def _diff(old: Json, new: Json) -> tuple[Change, ...]:

@@ -77,9 +77,7 @@ def seccion(
     )
 
 
-ESPEC_INFINITO = EndlessSpec(
-    doubling=4.0, step=0.5, speed_cap=1.5, cadence_cap=2.0, sides_cap=2.0
-)
+ESPEC_INFINITO = EndlessSpec(doubling=4.0, step=0.5, speed_cap=1.5)
 """Se duplica cada 4 compases, para que los tests del infinito sean cortos."""
 
 
@@ -667,12 +665,13 @@ def test_secciones_empiezan_en_una_frase() -> None:
             "endless.doubling",
         ),
         (
-            tema(infinito(), endless=replace(ESPEC_INFINITO, step=-1.0)),
+            # Con un escalón de 0, el peligro quedaría plano (ADR 0037).
+            tema(infinito(), endless=replace(ESPEC_INFINITO, step=0.0)),
             ENEMIGOS,
             "endless.step",
         ),
         (
-            tema(infinito(), endless=replace(ESPEC_INFINITO, speed_cap=0.5)),
+            tema(infinito(), endless=replace(ESPEC_INFINITO, speed_cap=1.0)),
             ENEMIGOS,
             "endless.speed_cap",
         ),

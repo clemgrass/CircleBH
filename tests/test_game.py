@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from pygame.math import Vector2
 
@@ -366,6 +366,8 @@ def test_formacion_que_no_cabe_se_rechaza_al_crear_el_mundo() -> None:
         World(balance, random.Random(1))
 
 
+# Sin plazo por ejemplo: simula una partida, y 200 ms medirían la máquina (#118).
+@settings(deadline=None)
 @given(seed=st.integers(0, 2**32 - 1))
 def test_aparece_fuera_de_la_vista_aunque_el_jugador_avance(seed: int) -> None:
     # Negativo: lo que espera en la cola se ubica desde donde está el jugador al salir,
@@ -579,9 +581,11 @@ def test_en_el_infinito_nacen_con_el_peligro_del_director() -> None:
     peligros = []
     for paso in range(1, 3600):
         antes = {id(enemy) for enemy in world.enemies}
+        # El peligro del paso se lee al empezar: es el mismo para todos en ese paso.
+        peligro = world.director.danger
         world.update(Vector2())
         nuevos = [e for e in world.enemies if id(e) not in antes and e.spec in mazo]
-        assert all(e.danger == world.director.danger for e in nuevos)
+        assert all(e.danger == peligro for e in nuevos)
         peligros += [e.danger.speed for e in nuevos]
         if paso > 1800 and paso % 60 == 0:
             # Tras 30 s con el tope lleno, matar a algunos abre espacio.

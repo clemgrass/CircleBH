@@ -3,11 +3,11 @@
 El tiempo no se testea: en la CI sería inestable. Se corre a mano con `tools/benchmark.py`.
 """
 
-from benchmark import boss_world, endless_world, swarm_world
+from benchmark import LATE, boss_world, endless_world, swarm_world
 from pygame.math import Vector2
 
 from circlebh.balance import BALANCE
-from circlebh.world.danger import NEUTRAL, Danger
+from circlebh.world.danger import NEUTRAL
 
 
 def test_el_infinito_tiene_el_tope_de_cuerpos_del_mazo() -> None:
@@ -20,11 +20,11 @@ def test_el_infinito_tiene_el_tope_de_cuerpos_del_mazo() -> None:
     assert len({id(enemy.spec) for enemy in world.enemies}) > 1
 
 
-def test_el_infinito_en_su_tope_nace_con_el_peligro() -> None:
-    endless = BALANCE.director.endless
-    tope = Danger(endless.speed_cap, endless.cadence_cap, 1.0)
-    world = endless_world(tope)
-    assert all(enemy.danger == tope for enemy in world.enemies)
+def test_el_infinito_tarde_se_mide_con_su_peligro() -> None:
+    # El mundo pone el peligro en cada paso: tiene que seguir ahí después de avanzar.
+    world = endless_world(LATE)
+    world.update(Vector2())
+    assert all(enemy.danger == LATE for enemy in world.enemies)
 
 
 def test_el_enjambre_tiene_300_hexagonos() -> None:

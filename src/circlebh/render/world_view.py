@@ -22,6 +22,10 @@ ORB_RADIUS = 2.5
 que la bala del jugador."""
 ORB_GLOW = (10.0, 22.0)
 """Radio del halo del punto, en unidades del plano: del que menos vale al que más vale."""
+RING_WIDTH = 2.0
+"""Grosor de los anillos de protección y del que revienta, en unidades del plano."""
+BLINK_STEPS = 6
+"""Cada cuántos pasos cambia el parpadeo de la invulnerabilidad: 0,1 s."""
 HITBOX_COLOR = pygame.Color("magenta")
 HITBOX_WIDTH = 1.0
 """Grosor del círculo de choque, en unidades del plano: escala con la cámara."""
@@ -66,12 +70,7 @@ def draw_world(
             )
 
     player = world.player
-    pygame.draw.circle(
-        screen,
-        palette.foreground,
-        viewport.to_screen(player.position),
-        player.radius * viewport.scale,
-    )
+    draw_player(screen, world, viewport, palette)
     line_width = viewport.width(ENEMY_LINE_WIDTH)
     for enemy in world.enemies:
         # Lo rojo no choca con los enemigos: los fantasmas van con el acento.
@@ -138,6 +137,29 @@ def draw_world(
         bodies += [(enemy.position, enemy.radius) for enemy in world.enemies]
         for position, radius in bodies:
             draw_hitbox(screen, viewport, position, radius)
+
+
+def draw_player(
+    screen: pygame.Surface, world: World, viewport: Viewport, palette: Palette
+) -> None:
+    """El núcleo relleno y sus anillos, sin relleno, que son sus vidas. Invulnerable,
+    parpadea. El anillo que revienta es luz, porque es del jugador (ADR 0031)."""
+    player = world.player
+    center = viewport.to_screen(player.position)
+    width = viewport.width(RING_WIDTH)
+    for burst in world.bursts:
+        pygame.draw.circle(
+            screen,
+            palette.light.selection,
+            viewport.to_screen(burst.center),
+            burst.radius * viewport.scale,
+            2 * width,
+        )
+    hidden = player.invulnerable and (player.invulnerable_steps // BLINK_STEPS) % 2
+    color = palette.background.lerp(palette.foreground, 0.35 if hidden else 1.0)
+    pygame.draw.circle(screen, color, center, player.spec.radius * viewport.scale)
+    for radius in player.ring_radii:
+        pygame.draw.circle(screen, color, center, radius * viewport.scale, width)
 
 
 def draw_orbs(

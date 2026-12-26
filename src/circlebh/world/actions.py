@@ -134,9 +134,7 @@ class Charge(Action):
     recta está tapada, no embiste y vuelve a observar.
     """
 
-    def __init__(self, spec: ChargeSpec, cadence: float = 1.0) -> None:
-        """Con `cadence` mayor que 1, se recupera antes: es el peligro del infinito. El
-        aviso y la embestida no cambian, para que se sigan pudiendo leer y esquivar."""
+    def __init__(self, spec: ChargeSpec) -> None:
         self.spec = spec
         self.state = ChargeState.WATCHING
         self.direction = Vector2()
@@ -144,9 +142,9 @@ class Charge(Action):
         self._durations = {
             ChargeState.TELEGRAPHING: steps_of(spec.telegraph),
             ChargeState.CHARGING: steps_of(spec.duration),
-            ChargeState.RECOVERING: steps_of(spec.cooldown / cadence),
+            ChargeState.RECOVERING: steps_of(spec.cooldown),
         }
-        self._left = 0
+        self._left = 0.0
         """Los pasos que le quedan a la etapa, contando el actual."""
         self._velocity: Vector2 | None = None
         self._omega: float | None = None
@@ -171,7 +169,10 @@ class Charge(Action):
     def _advance(self, enemy: Enemy, context: ActionContext) -> list[Event]:
         """Cuenta los pasos de la etapa y pasa a la siguiente cuando se acaban."""
         if self.state is not ChargeState.WATCHING:
-            self._left -= 1
+            # Solo la recuperación corre con la cadencia del peligro: el aviso y la
+            # embestida duran siempre lo mismo, para poder leerlos y esquivarlos.
+            recovering = self.state is ChargeState.RECOVERING
+            self._left -= enemy.danger.cadence if recovering else 1
             if self._left > 0:
                 return []
             if self.state is ChargeState.TELEGRAPHING:
@@ -225,7 +226,7 @@ class Charge(Action):
         n = self._durations[ChargeState.TELEGRAPHING]
         k = n - self._left
 
-        def x(step: int) -> float:
+        def x(step: float) -> float:
             return self.spec.recoil * math.sin(math.pi / 2 * step / n)
 
         return (x(k + 1) - x(k)) / STEP
@@ -308,18 +309,16 @@ class Volley(Action):
     deja un brazo de la espiral de Arquímedes `r = (v/ω)·θ` (decisiones 31 a 33).
     """
 
-    def __init__(self, spec: VolleySpec, cadence: float = 1.0) -> None:
-        """Con `cadence` mayor que 1, se recupera antes: es el peligro del infinito. El
-        aviso y la ráfaga no cambian."""
+    def __init__(self, spec: VolleySpec) -> None:
         self.spec = spec
         self.state = VolleyState.WATCHING
         self._interval = steps_of(spec.interval)
         self._durations = {
             VolleyState.TELEGRAPHING: steps_of(spec.telegraph),
             VolleyState.FIRING: spec.shots * self._interval,
-            VolleyState.RECOVERING: steps_of(spec.cooldown / cadence),
+            VolleyState.RECOVERING: steps_of(spec.cooldown),
         }
-        self._left = 0
+        self._left = 0.0
         """Los pasos que le quedan a la etapa, contando el actual."""
 
     @property
@@ -328,7 +327,9 @@ class Volley(Action):
 
     def update(self, enemy: Enemy, context: ActionContext) -> list[Event]:
         if self.state is not VolleyState.WATCHING:
-            self._left -= 1
+            # Solo la recuperación corre con la cadencia del peligro.
+            recovering = self.state is VolleyState.RECOVERING
+            self._left -= enemy.danger.cadence if recovering else 1
             if self._left > 0:
                 if self.state is VolleyState.FIRING and self._salvo_due():
                     if self._in_range(enemy, context):
@@ -629,14 +630,13 @@ def check_stray(
         )
 
 
-def make_action(spec: ActionSpec, cadence: float = 1.0) -> Action:
-    """La instancia de la acción que describe `spec`, nueva para cada enemigo. La
-    `cadence` del peligro solo cambia a los ataques: la embestida y la ráfaga."""
+def make_action(spec: ActionSpec) -> Action:
+    """La instancia de la acción que describe `spec`, nueva para cada enemigo."""
     match spec:
         case ChargeSpec():
-            return Charge(spec, cadence)
+            return Charge(spec)
         case VolleySpec():
-            return Volley(spec, cadence)
+            return Volley(spec)
         case SpiralSpec():
             return Spiral(spec)
         case RegenerateSpec():

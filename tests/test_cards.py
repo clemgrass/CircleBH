@@ -29,6 +29,7 @@ from circlebh.balance import (
     LevelUpSpec,
     MirrorCopy,
     NewWeaponChange,
+    NoPrice,
     OperatorChange,
     PierceHit,
     PlayerChange,
@@ -61,6 +62,7 @@ from circlebh.world.weapons import ProjectileWeapon
 
 PUNTO = BALANCE.weapon
 MANO = LevelUpSpec(freeze_steps=12, hand_size=3, max_weapons=4, rerolls=1, banishes=1)
+GRATIS = NoPrice(kind="none")
 
 
 def perilla(
@@ -72,7 +74,12 @@ def perilla(
     """Una tarjeta de perilla de ejemplo."""
     change = KnobChange(kind="knob", field=field, op=op, values=values)  # type: ignore[arg-type]
     return CardSpec(
-        title=field, symbol=field, family="knob", weapons=weapons, change=change
+        title=field,
+        symbol=field,
+        family="knob",
+        weapons=weapons,
+        change=change,
+        price=GRATIS,
     )
 
 
@@ -85,6 +92,7 @@ def del_jugador(field: str, values: tuple[float, ...] = (2.0,)) -> CardSpec:
         family="player",
         weapons=(),
         change=change,
+        price=GRATIS,
     )
 
 
@@ -96,6 +104,7 @@ def arma_nueva() -> CardSpec:
         family="weapon",
         weapons=(),
         change=NewWeaponChange(kind="weapon"),
+        price=GRATIS,
     )
 
 
@@ -106,7 +115,14 @@ def agregar(
     change = AddChange(
         kind="add", elements=elementos, field=field, values=values, lifetime=0.0
     )
-    return CardSpec(title="suma", symbol="+", family="term", weapons=(), change=change)
+    return CardSpec(
+        title="suma",
+        symbol="+",
+        family="term",
+        weapons=(),
+        change=change,
+        price=GRATIS,
+    )
 
 
 def poner(
@@ -116,7 +132,14 @@ def poner(
     change = SetChange(
         kind="set", value=valor, field=field, values=values, lifetime=0.0
     )
-    return CardSpec(title="regla", symbol="=", family="rule", weapons=(), change=change)
+    return CardSpec(
+        title="regla",
+        symbol="=",
+        family="rule",
+        weapons=(),
+        change=change,
+        price=GRATIS,
+    )
 
 
 def operador(cual: str) -> CardSpec:
@@ -128,6 +151,7 @@ def operador(cual: str) -> CardSpec:
         family="operator",
         weapons=(),
         change=change,
+        price=GRATIS,
     )
 
 
@@ -846,16 +870,13 @@ def test_sin_tarjetas_no_se_detiene() -> None:
 
 
 def test_mano_corta_en_el_mundo() -> None:
-    # Borde: sin armas, y con el arma nueva sacada de la partida, quedan solo las tres
-    # del jugador.
+    # Borde: sin armas, y con todo lo demás sacado de la partida, quedan solo dos
+    # tarjetas del jugador, y la mano sale de a dos.
     world = mundo_que_sube(armed=False)
-    world.banished.add("new_weapon")
+    quedan = {"player_speed", "player_radius"}
+    world.banished |= set(BALANCE.cards) - quedan
     avanzar(world, 1 + FRENADO)
-    assert {o.card for o in world.hand} == {
-        "player_speed",
-        "player_radius",
-        "player_charge",
-    }
+    assert {o.card for o in world.hand} == quedan
 
 
 def test_elegir_sin_mano_falla() -> None:

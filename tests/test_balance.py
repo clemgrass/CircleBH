@@ -173,6 +173,8 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
             "radius": 12.0,
             "charge": -14.0,
         },
+        "rings": {"spacing": 7.0, "invulnerability": 1.2},
+        "burst": {"radius": 190.0, "growth": 0.25, "speed": 420.0, "mass": 12.0},
         "charges": {
             "k": 171000.0,
             "cutoff": 150.0,
@@ -561,6 +563,7 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
             "values": [2.0, 3.0, 4.0],
             "lifetime": 0.0,
         },
+        "price": {"kind": "budget", "factor": 1.06},
     }
 
 

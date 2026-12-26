@@ -98,8 +98,8 @@ def deck_weights(
         return [entry.weight for entry in section.deck]
     weights = []
     for entry in section.deck:
-        vertices = _vertices(enemies[entry.enemy])
-        assert vertices is not None, "_validate lo exige en el infinito"
+        # Una figura sin vértices, como el jefe, queda con su peso.
+        vertices = _vertices(enemies[entry.enemy]) or 3
         weights.append(entry.weight * (vertices / 3) ** (sides - 1))
     return weights
 
@@ -206,16 +206,15 @@ def _validate(
 
 
 def _validate_endless(spec: DirectorSpec) -> None:
-    """Rechaza un infinito que no crece (`doubling ≤ 0`), un peligro que bajaría
-    (`step < 0`) o un tope que lo achicaría (`< 1`)."""
+    """Rechaza un infinito que no crece: sin duplicación (`doubling ≤ 0`), con un
+    peligro quieto (`step ≤ 0`) o con un tope que no deja subir (`speed_cap ≤ 1`)."""
     endless = spec.endless
     if endless.doubling <= 0:
         raise ValueError("director.endless.doubling: tiene que ser mayor que 0")
-    if endless.step < 0:
-        raise ValueError("director.endless.step: no puede ser negativo")
-    for field in ("speed_cap", "cadence_cap", "sides_cap"):
-        if getattr(endless, field) < 1:
-            raise ValueError(f"director.endless.{field}: tiene que ser al menos 1")
+    if endless.step <= 0:
+        raise ValueError("director.endless.step: tiene que ser mayor que 0")
+    if endless.speed_cap <= 1:
+        raise ValueError("director.endless.speed_cap: tiene que ser mayor que 1")
 
 
 def _validate_endless_section(
@@ -291,6 +290,14 @@ class Director:
         self._spent = 0.0
         self._excess = 0.0
         """Lo que el infinito ganó y no pudo gastar por el tope. Nunca baja."""
+        self.budget_factor = 1.0
+        """Por cuánto multiplican los precios de las tarjetas el presupuesto de las
+        secciones que quedan (ADR 0029, M8)."""
+        self._factor = 1.0
+        """El `budget_factor` con que empezó la sección en curso: un precio no cambia lo
+        que la sección ya ganó."""
+        self.price_sides = 1.0
+        """Cuánto cargan los precios el mazo hacia los de más lados."""
         self._weights = {name: body_weight(e, enemies) for name, e in enemies.items()}
         """Cuántos cuerpos cuenta cada tipo para el tope."""
         self._next = self._pick()
@@ -313,8 +320,8 @@ class Director:
 
     @property
     def danger(self) -> Danger:
-        """El peligro con que nacen los enemigos en este paso: el que compra el
-        excedente en el infinito, y el neutro fuera de él."""
+        """El peligro que pone el tema en este paso: el que compra el excedente en el
+        infinito, y el neutro fuera de él."""
         section = self.section
         if section.kind != "endless":
             return NEUTRAL
@@ -356,6 +363,7 @@ class Director:
                 bought += self._buy(self.section.bars, closing=True)
             self.section_index += 1
             self._spent = 0.0
+            self._factor = self.budget_factor
             self._next = self._pick()
         if self.section.kind != "wave":
             bars = bar - self._starts[self.section_index]
@@ -443,8 +451,8 @@ class Director:
         section = self.section
         if section.kind == "endless":
             doubling = self.spec.endless.doubling
-            return endless_earned(bars, section.budget_start, doubling)
-        return earned(section, bars)
+            return self._factor * endless_earned(bars, section.budget_start, doubling)
+        return self._factor * earned(section, bars)
 
     def _pick(self) -> Purchase | None:
         """La próxima compra: el tipo al azar por peso, la formación al azar entre las
@@ -456,7 +464,8 @@ class Director:
         if not section.deck:
             return None
         names = [entry.enemy for entry in section.deck]
-        weights = deck_weights(section, self.enemies, self.danger.sides)
+        sides = self.danger.sides * self.price_sides
+        weights = deck_weights(section, self.enemies, sides)
         enemy = self.rng.choices(names, weights)[0]
         formation = self.rng.choice(section.formations)
         count = (

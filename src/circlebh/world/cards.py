@@ -107,6 +107,12 @@ class Loadout:
     banishes: int
     """Cuántas tarjetas puede sacar todavía."""
 
+    rings: int = 0
+    """Los anillos que lleva puestos."""
+
+    burst: int = 0
+    """Cuántas veces tomó la tarjeta del reventón."""
+
 
 def weapon_name(rank: int) -> str:
     """El nombre del arma de rango `rank`: `"f1"` para el 0, `"f2"` para el 1."""
@@ -458,14 +464,9 @@ def apply(offer: Offer, state: Loadout, cards: Mapping[str, CardSpec]) -> Loadou
 def _improve_player(offer: Offer, state: Loadout, change: PlayerChange) -> Loadout:
     """Lo que tendría el jugador después de una tarjeta suya."""
     match change.field:
-        case "rerolls":
-            return replace(
-                state, rerolls=round(_operate(state.rerolls, change.op, offer.value))
-            )
-        case "banishes":
-            return replace(
-                state, banishes=round(_operate(state.banishes, change.op, offer.value))
-            )
+        case "rerolls" | "banishes" | "rings" | "burst" as field:
+            count = _operate(getattr(state, field), change.op, offer.value)
+            return replace(state, **{field: round(count)})
         case field:
             player = _change_path(state.player, [field], change.op, offer.value)
             return replace(state, player=player)
@@ -563,6 +564,9 @@ def _outcomes(
     match change:
         case NewWeaponChange():
             return [(0.0, apply(Offer(name, target, 0.0), state, cards))]
+        case PlayerChange(field="burst") if state.rings == 0:
+            # Sin anillos no hay nada que reviente.
+            return []
         case PlayerChange():
             players = [
                 (value, _improve_player(Offer(name, target, value), state, change))

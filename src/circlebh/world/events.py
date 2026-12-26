@@ -93,6 +93,15 @@ class PlayerDeath:
 
 
 @dataclass(frozen=True)
+class RingBroken:
+    """`cause` tocó al jugador y le rompió el anillo de afuera. Le quedan
+    `rings_left`."""
+
+    rings_left: int
+    cause: Enemy | EnemyBullet
+
+
+@dataclass(frozen=True)
 class ExperienceDrop:
     """Un enemigo que mató el jugador dejó `orb` en este paso (spec de la 0.3.0)."""
 
@@ -125,6 +134,7 @@ type Event = (
     | Spawn
     | SectionStart
     | PlayerDeath
+    | RingBroken
     | ExperienceDrop
     | LevelUp
     | CardChosen

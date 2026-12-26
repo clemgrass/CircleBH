@@ -46,8 +46,8 @@ class Enemy:
     ) -> None:
         self.spec = spec
         self.danger = danger
-        """El peligro con que nació: en el infinito, más rápido y con más cadencia. Vive
-        aquí y no en una copia de `spec`, porque la fusión compara specs (decisión 74)."""
+        """El peligro de este paso: el mundo lo pone igual en todos (ADR 0037). Vive aquí
+        y no en una copia de `spec`, porque la fusión compara specs."""
         self.position = Vector2(position)
         self.previous = Vector2(position)
         """Dónde estaba antes del último `step`. Lo usa el tramo relativo de `hit_by`."""
@@ -75,7 +75,7 @@ class Enemy:
         self._radius = spec.radius
         self.patterns = [make_pattern(pattern) for pattern in spec.patterns]
         """Su conducta: instancias propias de los patrones de su tipo (ADR 0021)."""
-        self.actions = [make_action(action, danger.cadence) for action in spec.actions]
+        self.actions = [make_action(action) for action in spec.actions]
         """Sus acciones, con su propio estado: lo que hace y no es una fuerza."""
         self.wave: int | None = None
         """La oleada a la que pertenece: el índice de su sección `wave`, o `None`. La

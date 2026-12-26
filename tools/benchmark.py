@@ -5,7 +5,8 @@
   contra muchas líneas (ADR 0020).
 - **infinito:** `max_alive` cuerpos del mazo del infinito, con sus ataques, que es lo
   que fija el tope (decisión 73).
-- **infinito-tope:** lo mismo, con la velocidad y la cadencia en su tope.
+- **infinito-tarde:** lo mismo, con la rapidez en su tope y el triple de cadencia, que
+  crece sin tope (ADR 0037).
 
 En todos, el arma dispara, el contacto no termina la partida y no aparecen enemigos
 nuevos, así que se mide siempre lo mismo. La meta es menos de 16,6 ms por paso: 60 FPS.
@@ -22,7 +23,7 @@ from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import BALANCE, StarPolygonShape
+from circlebh.balance import BALANCE, EnemyPrice, StarPolygonShape
 from circlebh.world.danger import NEUTRAL, Danger
 from circlebh.world.director import body_weight, deck_weights
 from circlebh.world.enemy import Enemy
@@ -35,6 +36,9 @@ BUDGET_MS = 1000 / 60
 ENDLESS_SPACING = 100.0
 """La separación de la red del infinito: más que el núcleo duro entre los más grandes,
 dos estrellas (`1,2 · (40 + 40) = 96`), para que nadie nazca encimado."""
+
+LATE = Danger(BALANCE.director.endless.speed_cap, 3.0, 1.0)
+"""El peligro de un infinito largo."""
 
 QUIET = replace(
     BALANCE,
@@ -97,6 +101,9 @@ def endless_world(danger: Danger) -> World:
     world.enemies = [
         Enemy(spec, p, danger) for spec, p in zip(specs, positions, strict=True)
     ]
+    # El mundo pone el peligro en cada paso, así que entra como un precio.
+    price = EnemyPrice("enemy", danger.speed, danger.cadence, danger.sides)
+    world.prices.add(price, 0.0)
     return world
 
 
@@ -115,13 +122,11 @@ def measure(make_world: Callable[[], World]) -> tuple[float, float]:
 
 def main() -> int:
     ok = True
-    endless = BALANCE.director.endless
-    capped = Danger(endless.speed_cap, endless.cadence_cap, 1.0)
     cases: list[tuple[str, Callable[[], World]]] = [
         ("enjambre", swarm_world),
         ("jefe", boss_world),
         ("infinito", lambda: endless_world(NEUTRAL)),
-        ("infinito-tope", lambda: endless_world(capped)),
+        ("infinito-tarde", lambda: endless_world(LATE)),
     ]
     for name, make_world in cases:
         mean, p95 = measure(make_world)

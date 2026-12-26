@@ -1,20 +1,15 @@
 """Tests del modo infinito: el presupuesto exponencial y el peligro (spec de la 0.2.0,
-"El modo infinito (#65)")."""
+"El modo infinito (#65)", y ADR 0037)."""
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from circlebh.balance import EndlessSpec
-from circlebh.world.danger import NEUTRAL, Danger, danger_at
+from circlebh.world.danger import NEUTRAL, danger_at
 from circlebh.world.director import endless_earned
 
-SIN_TOPE = EndlessSpec(
-    doubling=4.0, step=0.5, speed_cap=100.0, cadence_cap=100.0, sides_cap=100.0
-)
-CON_TOPE = EndlessSpec(
-    doubling=4.0, step=0.5, speed_cap=1.5, cadence_cap=2.0, sides_cap=2.5
-)
+ENDLESS = EndlessSpec(doubling=4.0, step=0.5, speed_cap=1.5)
 
 
 # --- El presupuesto ---
@@ -39,20 +34,23 @@ def test_presupuesto_parte_en_cero() -> None:
 
 @pytest.mark.parametrize("k", range(5))
 def test_peligro_sube_un_escalon_por_duplicacion(k: int) -> None:
-    # Con un excedente de B₀·(2^k − 1), el nivel es k: cada duplicación suma `step`.
+    # Con un excedente de B₀·(2^k − 1), el nivel es k: cada duplicación suma `step` a la
+    # cadencia y a los lados. A la rapidez le falta cada vez menos para su tope.
     base = 3.0
-    peligro = danger_at(base * (2**k - 1), base, SIN_TOPE)
-    esperado = 1 + 0.5 * k
-    assert peligro.speed == pytest.approx(esperado)
-    assert peligro.cadence == pytest.approx(esperado)
-    assert peligro.sides == pytest.approx(esperado)
+    peligro = danger_at(base * (2**k - 1), base, ENDLESS)
+    assert peligro.cadence == pytest.approx(1 + 0.5 * k)
+    assert peligro.sides == pytest.approx(1 + 0.5 * k)
+    assert peligro.speed == pytest.approx(1 + 0.5 * (1 - 2 ** (-0.5 * k)))
 
 
-def test_multiplicadores_con_tope() -> None:
-    # Borde: con un excedente enorme, cada multiplicador se queda en su tope.
-    assert danger_at(1e12, 3.0, CON_TOPE) == Danger(speed=1.5, cadence=2.0, sides=2.5)
+def test_solo_la_rapidez_tiene_tope() -> None:
+    # Borde: con un excedente enorme, la rapidez se queda bajo su tope y la cadencia
+    # sigue de largo.
+    peligro = danger_at(1e12, 3.0, ENDLESS)
+    assert 1.49 < peligro.speed < 1.5
+    assert peligro.cadence > 15
 
 
 def test_sin_excedente_es_neutro() -> None:
     # Negativo: sin excedente no hay peligro extra.
-    assert danger_at(0.0, 3.0, CON_TOPE) == NEUTRAL
+    assert danger_at(0.0, 3.0, ENDLESS) == NEUTRAL
