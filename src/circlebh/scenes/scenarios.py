@@ -52,6 +52,25 @@ ORB_ROW = tuple((-120.0 + 60.0 * k, 90.0, 1.0 + 0.5 * k) for k in range(5))
 poco más."""
 
 
+CURVES: dict[str, tuple[tuple[str, str, float], ...]] = {
+    "punto": (),
+    "onda": (("wave_normal", "f1", 16.0), ("wave_wider", "f1", 1.25)),
+    "espiral": (("spin", "f1", 3.0),),
+    "rulos": (("loop", "f1", 20.0),),
+    "flor": (
+        ("spread_rotated", "f1", 4.0),
+        ("copy_mirror", "f1", 0.0),
+        ("spin", "f1", 3.0),
+    ),
+    "compuesta": (
+        ("spread_rotated", "f1", 3.0),
+        ("spin", "f1", 2.0),
+        ("wave_normal", "f1", 16.0),
+    ),
+}
+"""Las tarjetas de cada curva del README, puestas en `f₁`."""
+
+
 SCENARIOS: dict[str, Scenario] = {
     scenario.name: scenario
     for scenario in [
@@ -297,6 +316,20 @@ SCENARIOS: dict[str, Scenario] = {
             ),
         ),
         Scenario(
+            "portada",
+            "El piloto se mueve, sin morir, con `f₁` en tres espirales y dos anillos, y la"
+            " partida parte en el modo infinito. Es la foto que abre el README.",
+            pilot=True,
+            lethal=False,
+            section="infinito",
+            cards=(
+                ("ring", "", 1.0),
+                ("ring", "", 1.0),
+                ("spread_rotated", "f1", 3.0),
+                ("spin", "f1", 2.0),
+            ),
+        ),
+        Scenario(
             "infinito",
             "El piloto se mueve, armado, y la partida parte en el modo infinito: el"
             " presupuesto crece hasta llenar el tope de cuerpos, y después sube el"
@@ -463,6 +496,20 @@ SCENARIOS: dict[str, Scenario] = {
                 filter=name,
             )
             for name in ("none", "neon", "pixel", "crt")
+        ),
+        *(
+            Scenario(
+                f"curva-{name}",
+                "El jugador quieto, sin morir, le dispara a una estrella fuera de la"
+                " vista: en pantalla queda solo el camino del punto. Es la foto del"
+                " README (ADR 0013).",
+                pilot=False,
+                lethal=False,
+                guest="star",
+                guest_at=(1000.0, 0.0),
+                cards=cards,
+            )
+            for name, cards in CURVES.items()
         ),
     ]
 }

@@ -74,11 +74,15 @@ Es un repo público de portafolio: el código y el README se leen como ejemplo d
 | `uv run poe fast` | después de cada cambio |
 | `uv run poe check` | antes del push; es lo mismo que corre la CI |
 | `uv run poe capturas` | evidencia en la sesión |
-| `uv run poe medios` | regenerar las imágenes del README |
+| `uv run circlebh --record` | jugar y grabar cada partida, para medirla |
+| `uv run python tools/recorrido.py` | recorrer el juego entero sin ventana, del menú al cuaderno |
+| `uv run python tools/medios.py` | regenerar las imágenes del README |
+| `uv run python tools/medir_balance.py` | medir el balance con el piloto, a mano; `--help` trae las opciones |
+| `uv run python tools/ficha.py SEMILLA` | anotar qué se sintió en una partida |
 | `uv run poe benchmark` | medir el paso con muchos enemigos, a mano |
 | `uv run poe musica` | escuchar la música de la demo (WAV en `.capturas/`) y medir su mezcla, a mano |
 
-## Arquitectura (ADR 0003 a 0006, 0016, 0020 a 0023, 0025 a 0027, 0029, 0031, 0033 y 0034)
+## Arquitectura (ADR 0003 a 0006, 0016, 0020 a 0023, 0025 a 0027, 0029, 0031, 0033, 0034 y 0036 a 0041)
 - Todo ataque es un punto. Cada arma (`f₁` a `f₄`) es una función del punto que parte igual a la del inicio y apunta al `k`-ésimo enemigo más cercano, dando la vuelta (ADR 0033).
 - El arma se escribe por momentos: cómo nace, por dónde viaja, qué pasa al pegar y al terminar. Donde los conceptos se suman hay una lista, y donde se excluyen, un solo valor, cada uno elegido por su `kind`. Al pegar y al terminar, la bala renace en otras con `t = 0` (ADR 0034).
 - Mejora con tarjetas que dicen a qué arma van: una perilla, agregar o poner un concepto, o un operador, en orden fijo. El catálogo de conceptos está en `docs/investigaciones/2026-11-27-catalogo-de-mejoras.md`. Tarjetas y precios son datos del balance, sin topes de mejora (ADR 0029).
@@ -95,10 +99,14 @@ Es un repo público de portafolio: el código y el README se leen como ejemplo d
 - Algunos enemigos giran como cuerpos rígidos, según el `spin` del balance. El golpe de una bala se mide en el marco del enemigo, y al perder una línea, el enemigo conserva su `ω` y gira en torno a su nuevo centro de masa (ADR 0027).
 - La configuración del juego (cámara, controles, audio, accesibilidad y depuración) vive solo en `settings.json`, dentro del paquete, y se valida al arrancar contra una dataclass (ADR 0018). Si describe a una entidad, va al balance; si describe cómo se juega o se ve, a la configuración.
 - El fondo es negro y el trazo, blanco. `accessibility.invert_colors` los invierte (ADR 0023). El acento rojo `#ff3b30` es solo para el peligro, como las balas enemigas, y no se invierte. La luz, de verde azulado a azul, es solo para lo que es del jugador: la experiencia, el borde que se carga y la tarjeta elegida. Tampoco se invierte: cada fondo tiene la suya (ADR 0031). Los colores viven solo en `render/palette.py`, y las funciones de dibujo reciben la paleta como parámetro.
-- La lógica avanza en pasos fijos de 1/60 s con acumulador. El azar sale solo de la `random.Random(seed)` inyectada.
+- La lógica avanza en pasos fijos de 1/60 s con acumulador, y el dibujo va entre los dos últimos pasos (ADR 0038). El azar sale solo de la `random.Random(seed)` inyectada.
 - La partida sigue la forma de un tema. Un director en `world/` cuenta compases con el tempo fijo del balance (`director.bpm`) y compra enemigos por secciones con presupuesto (ADR 0025). Cada sección acota las capas de la música, y una partida nueva espera el compás (ADR 0026).
+- El jefe es un polígono de capas (`nested`). Cada capa que se quiebra suelta enemigos y cambia su ataque, que avisa con un silencio (ADR 0036).
+- El peligro (`world/danger.py`) sube la velocidad, la cadencia y los lados de los enemigos, en vivo. Crece sin fin en el infinito, y también en una oleada que se alarga (ADR 0037 y 0041).
+- Lo guardado entre partidas (`progress.py`) sale de leer los eventos del mundo y nunca cambia las reglas. La demo no lo lee ni lo escribe (ADR 0039).
+- Ningún número del balance se elige por rendimiento: si algo no cabe en el cuadro, se optimiza (ADR 0040).
 - En las colisiones, el jugador es un círculo y cada enemigo choca por sus líneas, con su círculo envolvente como primer descarte (ADR 0020). Se usa una grilla espacial y funciones propias en `world/`.
-- No hay archivos de imagen. La única excepción es `docs/media/`, que genera `poe medios`, y `poe check` lo verifica.
+- No hay archivos de imagen. La única excepción es `docs/media/`, que genera `tools/medios.py`, y `poe check` lo verifica.
 
 ## Tests (ADR 0007)
 - `pytest` en modo `strict` e Hypothesis.
@@ -116,6 +124,7 @@ Es un repo público de portafolio: el código y el README se leen como ejemplo d
 ## Balance (ADR 0030)
 - **La meta se fija por tema:** cuántos llegan a cada jefe y la forma del riesgo por sección. Los números se afinan midiendo y jugando.
 - **Se mide con dos pilotos:** uno que esquiva con un campo de fuerzas y error σ, y tus partidas grabadas. La medición sale solo de los eventos del mundo, así que un tema que cambie las reglas se mide igual.
+- **Cada feature que cambia cómo se juega se mira con BrainHex** y suma su fila en `docs/brainhex.md` (ADR 0035). Es una lente para preguntar, no una medida.
 - **Lo que se siente se anota** en `docs/sensacion/`. Un PR que cambia el balance trae en su prueba manual un A/B con la misma semilla.
 
 ## Proceso (ADR 0010)
@@ -129,7 +138,7 @@ Es un repo público de portafolio: el código y el README se leen como ejemplo d
   - la plantilla trae Qué cambia, Por qué, Verificación y Prueba manual. Tú escribes los pasos y el usuario, el resultado;
   - si hay una revisión abierta, `main` se integra con merge, no con rebase;
   - el squash merge, con el título del PR, lo hace el usuario.
-- **Versiones:** SemVer 0.x, y 1.0.0 es el MVP completo. Un tag `vX.Y.Z` en `main` dispara el release, y no se crea ninguno antes de la 1.0.0 (ADR 0024).
+- **Versiones:** SemVer, y 1.0.0 es el MVP completo. La versión se sube con `uv version` en el PR. Un tag `vX.Y.Z` en `main` dispara el release, y lo crea el usuario (ADR 0009, 0024 y 0042).
 
 ## Preguntas abiertas
 - El nombre del juego. `circlebh` es provisorio.

@@ -85,7 +85,7 @@ def _window(text: str) -> tuple[int, int]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="circlebh",
-        description="Un survivors donde las armas son curvas matemáticas.",
+        description="Un survivors donde las armas son funciones matemáticas de un punto.",
     )
     parser.add_argument(
         "--demo", action="store_true", help="partida simulada, sin teclado"
