@@ -27,6 +27,7 @@ from circlebh.pilot import (
 )
 from circlebh.world.enemy import Enemy
 from circlebh.world.enemy_bullets import EnemyBullet
+from circlebh.world.experience import Orb
 from circlebh.world.game import World
 
 STEPS_PER_LAP = 4 * 60
@@ -171,6 +172,29 @@ def test_p1_sin_enemigos_da_vueltas(sigma: float) -> None:
     # Sin nada que lo empuje, juega como P0 y sin error: el círculo de la demo.
     world = mundo_vacio()
     assert p1(sigma)(world) == pilot_intent(world.steps)
+
+
+def test_p1_sin_peligro_va_a_la_experiencia_mas_cercana() -> None:
+    world = mundo_vacio()
+    world.orbs = [Orb(Vector2(900, 0), 1.0), Orb(Vector2(0, -400), 1.0)]
+    intent = p1()(world)
+    assert intent.x == pytest.approx(0, abs=1e-9)
+    assert intent.y == pytest.approx(-1)
+
+
+def test_p1_con_el_peligro_mas_cerca_huye_y_deja_la_experiencia() -> None:
+    # El punto está justo detrás del enemigo, así que ir a buscarlo es chocar.
+    world = mundo_vacio()
+    world.enemies = [hexagono_en(100, 0)]
+    world.orbs = [Orb(Vector2(200, 0), 1.0)]
+    assert p1()(world).x == pytest.approx(-1)
+
+
+def test_p1_experiencia_encima_no_falla() -> None:
+    # Un punto en el centro del jugador no tiene dirección: no tira.
+    world = mundo_vacio()
+    world.orbs = [Orb(Vector2(), 1.0)]
+    assert p1()(world) == pilot_intent(world.steps)
 
 
 def test_p1_lejos_no_empuja() -> None:

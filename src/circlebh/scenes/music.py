@@ -10,10 +10,13 @@ from collections import deque
 
 import pygame
 
+from circlebh.audio.deck import Deck
 from circlebh.audio.playback import next_action
 from circlebh.audio.rhythm import RATE
+from circlebh.audio.sequencer import Sequencer
 from circlebh.cli import RunOptions
 from circlebh.settings import Settings
+from circlebh.world.game import World
 
 MIXER_FORMAT = (RATE, -16, 2)
 """44 100 Hz, 16 bits con signo y estéreo: el formato de los bloques."""
@@ -28,6 +31,59 @@ def music_enabled(options: RunOptions, settings: Settings) -> bool:
     """Suena con la ventana a tiempo real: ni en las capturas ni con `--speed`, porque
     la música avanza con los pasos y sonaría acelerada."""
     return settings.audio.music and not options.capture and options.speed == 1
+
+
+class Soundtrack:
+    """Todo lo que suena: el tema, la música de la mano y el canal donde se tocan.
+
+    Hay una sola en todo el juego: pasa del menú a la partida sin cortarse. Sin música,
+    o sin dispositivo, no hace nada.
+
+    Se oye el tema a la velocidad del mundo, cruzado con la música de la mano (decisión
+    16 de la spec de la 0.3.0)."""
+
+    def __init__(self, options: RunOptions, settings: Settings) -> None:
+        self._sequencer: Sequencer | None = None
+        self._deck = Deck()
+        self._player: MusicPlayer | None = None
+        if not music_enabled(options, settings):
+            return
+        player = MusicPlayer(settings.audio.volume)
+        if player.available:
+            self._player = player
+            self._sequencer = Sequencer(
+                options.seed,
+                base_volume=settings.audio.base_volume,
+                game_volume=settings.audio.game_volume,
+            )
+
+    @property
+    def waiting_for_bar(self) -> bool:
+        """Si una partida nueva tiene que esperar el compás (R1, ADR 0026), para que
+        cada drop caiga en el golpe. Sin música, no espera."""
+        return self._sequencer is not None and self._sequencer.waiting_for_bar
+
+    def start_game(self, seed: int) -> None:
+        """Empieza una partida nueva con `seed`."""
+        if self._sequencer is not None:
+            self._sequencer.start_game(seed)
+
+    def step(
+        self, world: World, *, advanced: bool, rate: float, toward_hand: bool
+    ) -> None:
+        """Un paso de escena. El tema avanza si el mundo avanzó (`advanced`), se oye a
+        `rate`, y se cruza hacia la música de la mano si `toward_hand`."""
+        if self._sequencer is None:
+            return
+        if advanced:
+            self._sequencer.step(world)
+        self._deck.feed(self._sequencer.ready)
+        self._deck.step(rate, toward_hand, self._sequencer.harmony)
+
+    def play(self) -> None:
+        """Pasa al canal de audio los bloques que la mezcla dejó listos."""
+        if self._player is not None:
+            self._player.update(self._deck.ready)
 
 
 def init_mixer() -> None:

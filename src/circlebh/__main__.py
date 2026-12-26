@@ -18,6 +18,8 @@ import pygame
 from circlebh.balance import BALANCE
 from circlebh.balance_tools import check
 from circlebh.cli import RunOptions, parse_args
+from circlebh.progress import ProgressStore, default_path
+from circlebh.scenes.app import App
 from circlebh.scenes.game import GameScene
 from circlebh.scenes.music import init_mixer
 from circlebh.settings import Settings, check_packaged, load_settings
@@ -130,7 +132,8 @@ def toggle_fullscreen(
 
 
 def run_window(options: RunOptions, settings: Settings) -> None:
-    """Abre la ventana y la mantiene hasta que el jugador la cierra o presiona Escape."""
+    """Abre la ventana y la mantiene hasta que el jugador la cierra o elige Salir. En la
+    demo, también con Escape."""
     init_mixer()
     pygame.init()
     # La misma superficie sirve todo el rato: cambia de tamaño al redimensionar y con F11.
@@ -138,12 +141,13 @@ def run_window(options: RunOptions, settings: Settings) -> None:
     pygame.display.set_caption("CircleBH")
     clock = pygame.time.Clock()
     step_clock = FixedStepClock()
-    scene = GameScene(options, settings)
+    # La demo no lee ni escribe el progreso (ADR 0039).
+    store = None if options.demo else ProgressStore(default_path())
+    app = App(options, settings, store)
     windowed: tuple[int, int] | None = None
 
-    running = True
     last = time.perf_counter()
-    while running:
+    while app.running:
         # El ritmo lo pone el vsync de `flip`; esto es solo un freno. El tiempo sale de
         # `perf_counter`: `tick` lo da en milisegundos enteros, y ese redondeo hacía
         # que se repitieran cuadros (#35).
@@ -151,17 +155,13 @@ def run_window(options: RunOptions, settings: Settings) -> None:
         now = time.perf_counter()
         real_dt, last = now - last, now
         for event in pygame.event.get():
-            if event.type == pygame.QUIT or (
-                event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
-            ):
-                running = False
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                 windowed = toggle_fullscreen(screen, windowed)
-            scene.handle_event(event)
+            app.handle_event(event)
         for _ in range(step_clock.advance(real_dt, options.speed)):
-            scene.step()
-        scene.play_music()
-        scene.draw(screen, step_clock.alpha)
+            app.scene.step()
+        app.sound.play()
+        app.scene.draw(screen, step_clock.alpha)
         pygame.display.flip()
 
 

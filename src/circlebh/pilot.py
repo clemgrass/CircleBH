@@ -27,6 +27,8 @@ NEAREST = 4.0
 """La distancia mínima en `1/d²`, para que la fuerza no se vaya al infinito."""
 BULLET_WEIGHT = 4.0
 """Cuánto más empuja una bala que un enemigo."""
+ORB_WEIGHT = 1.0
+"""Cuánto tira la experiencia, contra lo que empuja un enemigo a la misma distancia."""
 LOOKAHEAD = 0.3
 """Cuántos segundos adelante mira P1 cada bala."""
 NOISE_STEPS = 6
@@ -98,7 +100,9 @@ class DodgingPilot:
     Cada enemigo lo empuja con `1/d²`, donde `d` es la distancia entre el borde del
     jugador y el círculo envolvente del enemigo, como las cargas del ADR 0021. Cada bala
     enemiga empuja `BULLET_WEIGHT` veces más, desde donde va a estar en `LOOKAHEAD`
-    segundos. Sin empuje, da vueltas como el piloto de la demo.
+    segundos. El punto de experiencia más cercano tira de él con la misma ley, a
+    cualquier distancia: va a buscarlo cuando está más cerca que el peligro. Sin nada
+    de eso, da vueltas como el piloto de la demo.
 
     La habilidad es el error: la dirección se gira un ángulo normal de desviación
     `sigma`, en radianes, sorteado cada `NOISE_STEPS` pasos con `chooser`, una `Random`
@@ -126,23 +130,35 @@ class DodgingPilot:
         for bullet in world.enemy_bullets:
             ahead = bullet.position + bullet.velocity * LOOKAHEAD
             push += _repel(here, ahead, reach, BULLET_WEIGHT)
+        if world.orbs:
+            nearest = min(
+                (orb.position for orb in world.orbs), key=here.distance_squared_to
+            )
+            # Tirar es empujar con peso negativo.
+            push += _repel(here, nearest, reach, -ORB_WEIGHT, math.inf)
         if push.length_squared() == 0:
             return pilot_intent(world.steps)
         return push.normalize().rotate_rad(self.error)
 
 
-def _repel(here: Vector2, source: Vector2, contact: float, weight: float) -> Vector2:
+def _repel(
+    here: Vector2,
+    source: Vector2,
+    contact: float,
+    weight: float,
+    reach: float = REACH,
+) -> Vector2:
     """El empuje de `source` sobre `here`: `weight/d²` desde `source`, donde `d` es la
     distancia que falta para que se toquen (`contact` es la suma de los radios).
 
     `d` no baja de `NEAREST`, para que la fuerza no se vaya al infinito al tocarse. Más
-    allá de `REACH`, o justo encima, sin dirección, no empuja.
+    allá de `reach`, o justo encima, sin dirección, no empuja.
     """
     offset = here - source
     if offset.length_squared() == 0:
         return Vector2()
     gap = offset.length() - contact
-    if gap > REACH:
+    if gap > reach:
         return Vector2()
     return offset.normalize() * weight / max(gap, NEAREST) ** 2
 

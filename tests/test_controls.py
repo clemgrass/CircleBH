@@ -9,16 +9,93 @@ from hypothesis import strategies as st
 from pygame.math import Vector2
 
 from circlebh.controls import (
+    SEED_DIGITS,
     StickSteps,
     axis_to_unit,
     combine,
+    edit_seed,
     hand_command,
+    is_pause,
     is_restart,
     keyboard_intent,
+    menu_command,
+    seed_in,
     stick_intent,
 )
 
 DEADZONE = 0.2
+
+
+# --- El menú, la pausa y la semilla escrita ---
+
+
+def apretar(key: int, texto: str = "") -> pygame.event.Event:
+    return pygame.event.Event(pygame.KEYDOWN, key=key, unicode=texto, mod=0)
+
+
+def test_el_menu_se_mueve_con_flechas_letras_y_cruceta() -> None:
+    boton = pygame.event.Event(
+        pygame.CONTROLLERBUTTONDOWN, button=pygame.CONTROLLER_BUTTON_DPAD_DOWN
+    )
+    stick = pygame.event.Event(
+        pygame.CONTROLLERAXISMOTION, axis=pygame.CONTROLLER_AXIS_LEFTY, value=30000
+    )
+    assert menu_command(apretar(pygame.K_DOWN), StickSteps()) == "down"
+    assert menu_command(apretar(pygame.K_s), StickSteps()) == "down"
+    assert menu_command(boton, StickSteps()) == "down"
+    assert menu_command(stick, StickSteps()) == "down"
+
+
+def test_el_menu_elige_y_vuelve() -> None:
+    assert menu_command(apretar(pygame.K_RETURN), StickSteps()) == "choose"
+    assert menu_command(apretar(pygame.K_ESCAPE), StickSteps()) == "back"
+
+
+def test_una_tecla_cualquiera_no_mueve_el_menu() -> None:
+    # Negativo: las cifras escriben la semilla.
+    assert menu_command(apretar(pygame.K_7, "7"), StickSteps()) is None
+
+
+@pytest.mark.parametrize("key", [pygame.K_ESCAPE, pygame.K_p])
+def test_pausa_con_el_teclado(key: int) -> None:
+    assert is_pause(apretar(key))
+
+
+def test_pausa_con_el_control() -> None:
+    def boton(button: int) -> pygame.event.Event:
+        return pygame.event.Event(pygame.CONTROLLERBUTTONDOWN, button=button)
+
+    assert is_pause(boton(pygame.CONTROLLER_BUTTON_START))
+    assert not is_pause(boton(pygame.CONTROLLER_BUTTON_A))
+
+
+def test_perder_el_foco_pausa() -> None:
+    # Borde: nadie muere por contestar un mensaje.
+    assert is_pause(pygame.event.Event(pygame.WINDOWFOCUSLOST))
+
+
+def test_escribir_una_semilla() -> None:
+    texto = ""
+    for cifra in "042":
+        texto = edit_seed(texto, apretar(pygame.K_0, cifra))
+    assert texto == "042"
+    assert edit_seed(texto, apretar(pygame.K_BACKSPACE)) == "04"
+    assert edit_seed("", apretar(pygame.K_BACKSPACE)) == ""
+
+
+def test_la_semilla_solo_acepta_cifras_y_tiene_un_largo() -> None:
+    # Negativo: una letra o un superíndice no son cifras de una semilla.
+    assert edit_seed("1", apretar(pygame.K_x, "x")) == "1"
+    assert edit_seed("1", apretar(pygame.K_2, "²")) == "1"
+    llena = "9" * SEED_DIGITS
+    assert edit_seed(llena, apretar(pygame.K_1, "1")) == llena
+
+
+def test_la_semilla_sale_de_un_texto_pegado() -> None:
+    assert seed_in("CircleBH · semilla 4071 · 4:07 · nivel 9") == "4071"
+    assert seed_in(" 12 ") == "12"
+    assert seed_in("sin cifras") == ""
+    assert seed_in("") == ""
 
 
 # --- Teclado ---

@@ -125,6 +125,10 @@ class HandScene:
         advance()
         return True
 
+    def resume(self) -> None:
+        """Empieza el arranque: el mundo vuelve de a poco a su velocidad."""
+        self._resume_step = 0 if self._resume_total > 0 else None
+
     def fraction(self, world: World, alpha: float) -> float:
         """Dónde dibujar entre los dos últimos pasos del mundo, de 0 a 1, si `alpha` es
         la parte del paso de escena que ya transcurrió (ADR 0038). Con la mano abierta,
@@ -179,7 +183,7 @@ class HandScene:
             case "choose":
                 world.choose(self.selected)
                 self._leaving = FALL_STEPS
-                self._resume_step = 0 if self._resume_total > 0 else None
+                self.resume()
             case "reroll":
                 world.reroll()
             case "banish":
