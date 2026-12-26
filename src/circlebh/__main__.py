@@ -9,6 +9,7 @@ Hay dos modos:
 import json
 import os
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -23,7 +24,8 @@ from circlebh.settings import Settings, check_packaged, load_settings
 from circlebh.world.clock import STEP, FixedStepClock, capture_steps
 from circlebh.world.director import start_from
 
-FPS = 60
+MAX_FPS = 240
+"""El freno del dibujo, por si un driver acepta el vsync y no lo cumple."""
 CAPTURE_DIR = Path(".capturas")
 
 
@@ -101,6 +103,14 @@ def run_capture(options: RunOptions, settings: Settings) -> None:
         scene.step()
 
 
+def open_display(size: tuple[int, int], flags: int) -> pygame.Surface:
+    """La ventana con vsync, y sin él si el sistema no lo da (ADR 0038)."""
+    try:
+        return pygame.display.set_mode(size, flags, vsync=1)
+    except pygame.error:
+        return pygame.display.set_mode(size, flags)
+
+
 def toggle_fullscreen(
     screen: pygame.Surface, windowed: tuple[int, int] | None
 ) -> tuple[int, int] | None:
@@ -113,9 +123,9 @@ def toggle_fullscreen(
     """
     if windowed is None:
         size = screen.get_size()
-        pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        open_display((0, 0), pygame.FULLSCREEN)
         return size
-    pygame.display.set_mode(windowed, pygame.RESIZABLE)
+    open_display(windowed, pygame.RESIZABLE)
     return None
 
 
@@ -124,7 +134,7 @@ def run_window(options: RunOptions, settings: Settings) -> None:
     init_mixer()
     pygame.init()
     # La misma superficie sirve todo el rato: cambia de tamaño al redimensionar y con F11.
-    screen = pygame.display.set_mode(options.window, pygame.RESIZABLE)
+    screen = open_display(options.window, pygame.RESIZABLE)
     pygame.display.set_caption("CircleBH")
     clock = pygame.time.Clock()
     step_clock = FixedStepClock()
@@ -132,8 +142,14 @@ def run_window(options: RunOptions, settings: Settings) -> None:
     windowed: tuple[int, int] | None = None
 
     running = True
+    last = time.perf_counter()
     while running:
-        real_dt = clock.tick(FPS) / 1000
+        # El ritmo lo pone el vsync de `flip`; esto es solo un freno. El tiempo sale de
+        # `perf_counter`: `tick` lo da en milisegundos enteros, y ese redondeo hacía
+        # que se repitieran cuadros (#35).
+        clock.tick(MAX_FPS)
+        now = time.perf_counter()
+        real_dt, last = now - last, now
         for event in pygame.event.get():
             if event.type == pygame.QUIT or (
                 event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
@@ -145,7 +161,7 @@ def run_window(options: RunOptions, settings: Settings) -> None:
         for _ in range(step_clock.advance(real_dt, options.speed)):
             scene.step()
         scene.play_music()
-        scene.draw(screen)
+        scene.draw(screen, step_clock.alpha)
         pygame.display.flip()
 
 

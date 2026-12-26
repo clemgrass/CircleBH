@@ -15,6 +15,12 @@ def camera_center(target: Vector2, offset: tuple[float, float]) -> Vector2:
     return target + Vector2(offset)
 
 
+def between(previous: Vector2, current: Vector2, fraction: float) -> Vector2:
+    """El punto que se dibuja entre los dos últimos pasos (ADR 0038):
+    `p = p₋ + α·(p₊ − p₋)`. Con `fraction` 1, es donde está."""
+    return previous + (current - previous) * fraction
+
+
 class Viewport:
     """La cámara de un frame: el tamaño de la ventana, el FOV y el centro, ya resueltos."""
 

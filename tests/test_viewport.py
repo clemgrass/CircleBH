@@ -5,7 +5,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pygame.math import Vector2
 
-from circlebh.viewport import Viewport, camera_center
+from circlebh.viewport import Viewport, between, camera_center
 
 FOV = 720.0
 HD = (1280, 720)
@@ -122,6 +122,21 @@ def test_ventana_minimizada_no_divide_por_cero() -> None:
     assert viewport.scale == 0
     assert viewport.to_screen(Vector2(100, 100)) == (0, 0)
     assert viewport.width(1) == 1
+
+
+# --- El punto entre dos pasos (ADR 0038) ---
+
+
+def test_entre_dos_pasos() -> None:
+    a, b = Vector2(10, -4), Vector2(20, 6)
+    assert between(a, b, 0) == a
+    assert between(a, b, 0.5) == Vector2(15, 1)
+    assert between(a, b, 1) == b
+
+
+def test_lo_quieto_no_se_mueve() -> None:
+    p = Vector2(3.7, 1.2)
+    assert between(p, p, 0.3) == p
 
 
 # --- Grosores ---

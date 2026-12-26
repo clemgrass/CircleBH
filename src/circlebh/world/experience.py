@@ -17,6 +17,8 @@ class Orb:
 
     def __init__(self, position: Vector2, value: float) -> None:
         self.position = Vector2(position)
+        self.previous = Vector2(position)
+        """Dónde estaba antes del último paso. Lo usa el dibujo (ADR 0038)."""
         self.value = value
         """Cuánta experiencia da al recogerlo: el `threat` del enemigo que lo dejó."""
         self.velocity = Vector2()
@@ -47,6 +49,7 @@ def step_orbs(
             orb.position - player.position, spec.charge, player_charge, charges
         )
         orb.velocity += (force - orb.velocity * spec.friction) * STEP
+        orb.previous = Vector2(orb.position)
         orb.position += orb.velocity * STEP
         end = orb.position - player.position
         if segment_touches_circle(start, end, Vector2(), player.radius):

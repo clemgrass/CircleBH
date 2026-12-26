@@ -53,6 +53,8 @@ class Palette:
     foreground: pygame.Color
     letterbox: pygame.Color
     """Las franjas fuera del área útil: apenas distintas del fondo."""
+    grid: pygame.Color
+    """La cuadrícula del plano: apenas distinta del fondo, para que no distraiga."""
     accent: pygame.Color
     """El peligro. Es el mismo en las dos paletas: tiene que leerse sobre el negro y
     sobre el blanco."""
@@ -69,6 +71,7 @@ class Palette:
             negative(self.background),
             negative(self.foreground),
             negative(self.letterbox),
+            negative(self.grid),
             self.accent,
             ON_WHITE if self.light == ON_BLACK else ON_BLACK,
         )
@@ -83,6 +86,7 @@ DARK = Palette(
     background=pygame.Color("black"),
     foreground=pygame.Color("white"),
     letterbox=pygame.Color("#202020"),
+    grid=pygame.Color("#1c1c1c"),
     accent=pygame.Color("#ff3b30"),
     light=ON_BLACK,
 )

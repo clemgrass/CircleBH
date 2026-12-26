@@ -37,6 +37,8 @@ class Scenario:
     """Puntos de experiencia al empezar, como `(x, y, valor)` relativos al jugador."""
     inverted: bool = False
     """Si se ve con los colores invertidos, como `accessibility.invert_colors`."""
+    filter: str = ""
+    """El filtro con que se ve, como `visual.filter`. `""` usa el de la configuración."""
     hand_moves: tuple[tuple[float, HandCommand], ...] = ()
     """Órdenes que la demo da en cada mano, a los segundos indicados desde que se abre.
     Si ninguna elige, la demo elige al azar después de la última."""
@@ -434,6 +436,33 @@ SCENARIOS: dict[str, Scenario] = {
                 (2.2, "flip_down"),
                 (2.8, "choose"),
             ),
+        ),
+        Scenario(
+            "arranque",
+            "El piloto da vueltas entre hexágonos, sin morir, y sube de nivel: el mundo"
+            " frena, la demo elige, y el mundo vuelve de a poco a su velocidad (#124).",
+            pilot=True,
+            lethal=False,
+            crowd=12,
+            crowd_spacing=150.0,
+            # Vale un nivel entero, y está a un paso: la mano se abre al tiro.
+            orbs=((70.0, 0.0, 10.0),),
+            hand_moves=((0.5, "choose"),),
+        ),
+        *(
+            Scenario(
+                f"filtro-{name}",
+                "El piloto se mueve, armado y sin morir, entre pentágonos que le"
+                f" disparan y puntos de experiencia, con el filtro `{name}` (#78).",
+                pilot=True,
+                lethal=False,
+                crowd=7,
+                crowd_enemy="pentagon",
+                crowd_spacing=170.0,
+                orbs=ORB_ROW[:3],
+                filter=name,
+            )
+            for name in ("none", "neon", "pixel", "crt")
         ),
     ]
 }

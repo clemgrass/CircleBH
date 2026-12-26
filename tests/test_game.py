@@ -619,3 +619,42 @@ def test_sin_mejoras_en_el_infinito() -> None:
         isinstance(w, ProjectileWeapon) and w.spec == BALANCE.weapon
         for w in world.weapons
     )
+
+
+# --- Lo que usa el dibujo entre dos pasos (ADR 0038) ---
+
+
+@pytest.mark.parametrize("seccion", ["drop_1", "infinito"])
+def test_previous_es_donde_estaba_antes_del_paso(seccion: str) -> None:
+    # El dibujo va de `previous` a `position`. Si algo quedara con un `previous` viejo,
+    # temblaría en pantalla.
+    balance = replace(BALANCE, director=start_from(BALANCE.director, seccion))
+    world = World(balance, random.Random(3), lethal=False)
+    vistos = 0
+    for paso in range(900):
+        antes = {id(e): (e, Vector2(e.position), len(e.edges)) for e in world.enemies}
+        puntos = {id(o): (o, Vector2(o.position)) for o in world.orbs}
+        jugador = Vector2(world.player.position)
+        if world.hand:
+            world.choose(0)
+        world.update(Vector2(1, 0).rotate(paso))
+        assert world.player.previous == jugador
+        for enemy in world.enemies:
+            if id(enemy) not in antes:
+                continue
+            _, position, lineas = antes[id(enemy)]
+            # Al perder o ganar una línea, el origen pasa al nuevo centro de masa.
+            if len(enemy.edges) == lineas:
+                assert enemy.previous == position
+                vistos += 1
+        for orb in world.orbs:
+            if id(orb) in puntos:
+                assert orb.previous == puntos[id(orb)][1]
+    assert vistos > 1000
+
+
+def test_lo_que_aparece_no_viene_de_otra_parte() -> None:
+    # Borde: en su primer cuadro, un enemigo se dibuja quieto donde apareció.
+    enemy = Enemy(HEXAGON_REAL, Vector2(300, 40))
+    assert enemy.previous == enemy.position
+    assert enemy.previous_angle == enemy.angle

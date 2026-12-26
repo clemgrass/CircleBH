@@ -1,5 +1,5 @@
 """Lo que se dibuja sobre la pantalla y no sobre el plano: el borde de la experiencia
-(spec de la 0.3.0, decisión 12).
+(spec de la 0.3.0, decisión 12) y las coordenadas del jugador.
 
 Una línea fina, cerca del borde del área útil, se carga desde la esquina de arriba a la
 izquierda en el sentido del reloj. Una vuelta completa es un nivel. No hay número.
@@ -9,9 +9,18 @@ import itertools
 import math
 
 import pygame
+from pygame.math import Vector2
 
 from circlebh.render.palette import Palette
+from circlebh.render.text import coordinates, draw_text
 from circlebh.viewport import Viewport
+
+COORDINATES_SIZE = 18.0
+"""El tamaño de las coordenadas, en unidades del plano."""
+COORDINATES_AT = (0.018, 0.965)
+"""Dónde van, en fracciones del área útil: abajo a la izquierda, dentro del borde."""
+COORDINATES_STRENGTH = 0.55
+"""Qué tanto se acercan al trazo desde el fondo: se leen si las buscas."""
 
 BORDER_INSET = 6
 """A cuántos píxeles del borde del área útil va la línea."""
@@ -55,6 +64,22 @@ def border_path(
         path.append((ax + (bx - ax) * u, ay + (by - ay) * u))
         break
     return path
+
+
+def draw_coordinates(
+    screen: pygame.Surface, viewport: Viewport, position: Vector2, palette: Palette
+) -> None:
+    """Dónde está el jugador en el plano, como `(x: 142, y: −37)`."""
+    color = palette.background.lerp(palette.foreground, COORDINATES_STRENGTH)
+    draw_text(
+        screen,
+        viewport,
+        coordinates(position),
+        COORDINATES_SIZE,
+        COORDINATES_AT,
+        color,
+        align=0.0,
+    )
 
 
 def draw_experience_border(

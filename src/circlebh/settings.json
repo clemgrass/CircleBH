@@ -21,5 +21,12 @@
   },
   "bullets": {
     "fade": 0.2
+  },
+  "hand": {
+    "resume_seconds": 0.5
+  },
+  "visual": {
+    "grid": true,
+    "filter": "none"
   }
 }

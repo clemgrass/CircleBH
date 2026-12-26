@@ -6,7 +6,7 @@ from pygame.math import Vector2
 from circlebh.balance import CircleShape, NestedShape, VanishEnd
 from circlebh.render.glow import draw_glow
 from circlebh.render.palette import Palette
-from circlebh.viewport import Viewport
+from circlebh.viewport import Viewport, between
 from circlebh.world.actions import Barrage
 from circlebh.world.bullets import Bullet
 from circlebh.world.clock import STEP
@@ -50,6 +50,7 @@ def draw_world(
     palette: Palette,
     show_hitboxes: bool,
     fade: float = 0.0,
+    fraction: float = 1.0,
 ) -> None:
     """Dibuja al jugador como un círculo relleno, a cada enemigo con las líneas que le
     quedan, sin relleno, las balas del jugador debajo, como puntos, y las balas enemigas
@@ -60,21 +61,26 @@ def draw_world(
 
     Los puntos de experiencia van abajo de todo: un punto relleno con el trazo y, detrás,
     su luz, que va de verde azulado a azul y crece con lo que vale (ADR 0031).
+
+    Todo lo que se mueve va entre sus dos últimos pasos, en `fraction` (ADR 0038).
     """
-    draw_orbs(screen, world, viewport, palette)
+    draw_orbs(screen, world, viewport, palette, fraction)
     for weapon in world.weapons:
         for bullet in weapon.bullets:
             pygame.draw.circle(
                 screen,
                 _bullet_color(bullet, fade, palette),
-                viewport.to_screen(bullet.position),
+                viewport.to_screen(between(bullet.previous, bullet.position, fraction)),
                 max(BULLET_DRAW_RADIUS, bullet.size) * viewport.scale,
             )
 
     player = world.player
-    draw_player(screen, world, viewport, palette)
+    player_at = between(player.previous, player.position, fraction)
+    draw_player(screen, world, viewport, palette, player_at)
     line_width = viewport.width(ENEMY_LINE_WIDTH)
     for enemy in world.enemies:
+        position = between(enemy.previous, enemy.position, fraction)
+        angle = enemy.previous_angle + (enemy.angle - enemy.previous_angle) * fraction
         # Lo rojo no choca con los enemigos: los fantasmas van con el acento.
         color = palette.accent if enemy.spec.phantom else palette.foreground
         if isinstance(enemy.spec.shape, CircleShape):
@@ -82,15 +88,16 @@ def draw_world(
             pygame.draw.circle(
                 screen,
                 color,
-                viewport.to_screen(enemy.position),
+                viewport.to_screen(position),
                 enemy.radius * viewport.scale,
                 line_width,
             )
         elif enemy.restored_at:
             # Una línea que vuelve no aparece de golpe: se funde desde el fondo
-            # (decisión 66). `lines()` sigue el orden de `edges`.
+            # (decisión 66). `lines_at()` sigue el orden de `edges`.
             fade = world.balance.regrow.fade
-            for k, line in zip(enemy.edges, enemy.lines(), strict=True):
+            lines = enemy.lines_at(position, angle)
+            for k, line in zip(enemy.edges, lines, strict=True):
                 at = enemy.restored_at.get(k)
                 shade = color
                 if at is not None:
@@ -98,17 +105,17 @@ def draw_world(
                     shade = palette.background.lerp(color, min(1.0, age / fade))
                 draw_lines(screen, viewport, [line], shade, line_width)
         else:
-            draw_lines(screen, viewport, enemy.lines(), color, line_width)
+            lines = enemy.lines_at(position, angle)
+            draw_lines(screen, viewport, lines, color, line_width)
 
-        draw_warning(screen, world, enemy, viewport, palette)
+        draw_warning(screen, world, enemy, position - enemy.position, viewport, palette)
 
     merge = world.merge
     if merge.blink(world.steps):
         # El aviso: la silueta de la gran estrella, encima del jugador.
         shape, radius = merge.into.shape, merge.into.radius
         silhouette = [
-            (player.position + a, player.position + b)
-            for a, b in local_lines(shape, radius)
+            (player_at + a, player_at + b) for a, b in local_lines(shape, radius)
         ]
         draw_lines(screen, viewport, silhouette, palette.accent, line_width)
     if merge.fading is not None:
@@ -130,7 +137,9 @@ def draw_world(
         pygame.draw.circle(
             screen,
             palette.accent,
-            viewport.to_screen(enemy_bullet.position),
+            viewport.to_screen(
+                between(enemy_bullet.previous, enemy_bullet.position, fraction)
+            ),
             radius,
         )
 
@@ -144,12 +153,17 @@ def draw_world(
 
 
 def draw_player(
-    screen: pygame.Surface, world: World, viewport: Viewport, palette: Palette
+    screen: pygame.Surface,
+    world: World,
+    viewport: Viewport,
+    palette: Palette,
+    position: Vector2,
 ) -> None:
-    """El núcleo relleno y sus anillos, sin relleno, que son sus vidas. Invulnerable,
-    parpadea. El anillo que revienta es luz, porque es del jugador (ADR 0031)."""
+    """El núcleo relleno, en `position`, y sus anillos, sin relleno, que son sus vidas.
+    Invulnerable, parpadea. El anillo que revienta es luz, porque es del jugador
+    (ADR 0031)."""
     player = world.player
-    center = viewport.to_screen(player.position)
+    center = viewport.to_screen(position)
     width = viewport.width(RING_WIDTH)
     for burst in world.bursts:
         pygame.draw.circle(
@@ -170,21 +184,27 @@ def draw_warning(
     screen: pygame.Surface,
     world: World,
     enemy: Enemy,
+    shift: Vector2,
     viewport: Viewport,
     palette: Palette,
 ) -> None:
     """El aviso del jefe: en cada boca, un punto con el acento crece hasta el tamaño de
-    la bala que va a salir de ahí."""
+    la bala que va a salir de ahí. `shift` es cuánto se corre el dibujo del jefe por
+    estar entre dos pasos."""
     for action in enemy.actions:
         if isinstance(action, Barrage) and action.warned > 0:
             radius = world.balance.enemy_bullet.radius * action.warned * viewport.scale
             for muzzle in action.muzzles(enemy):
-                center = viewport.to_screen(muzzle)
+                center = viewport.to_screen(muzzle + shift)
                 pygame.draw.circle(screen, palette.accent, center, max(1.0, radius))
 
 
 def draw_orbs(
-    screen: pygame.Surface, world: World, viewport: Viewport, palette: Palette
+    screen: pygame.Surface,
+    world: World,
+    viewport: Viewport,
+    palette: Palette,
+    fraction: float = 1.0,
 ) -> None:
     """Cada punto con su halo. El valor se lee dos veces, por el color y por el tamaño
     (decisión 4), entre el menor y el mayor `threat` del balance."""
@@ -203,7 +223,7 @@ def draw_orbs(
     for orb in world.orbs:
         t = (orb.value - lowest) / span if span > 0 else 1.0
         t = min(1.0, max(0.0, t))
-        center = viewport.to_screen(orb.position)
+        center = viewport.to_screen(between(orb.previous, orb.position, fraction))
         glow = (small + (big - small) * t) * viewport.scale
         draw_glow(screen, center, glow, palette.light.at(t))
         pygame.draw.circle(

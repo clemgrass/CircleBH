@@ -7,16 +7,11 @@ decisiones 8, 9 y 11).
 - **La elegida** se marca con el color intermedio de la luz (ADR 0031).
 - **El juego detrás** queda oscuro, con `dt = 0` en una esquina.
 
-Las letras son de Tektur (OFL 1.1), que viaja completa dentro del paquete: trae `∫`, `n̂`
-y los subíndices de las fórmulas. Los tamaños van en unidades del plano, así que
-escalan con la cámara.
+Los tamaños van en unidades del plano, así que escalan con la cámara.
 """
 
-import io
 import math
 from dataclasses import dataclass
-from functools import cache, lru_cache
-from importlib import resources
 
 import pygame
 from pygame.math import Vector2
@@ -58,6 +53,7 @@ from circlebh.balance import (
 )
 from circlebh.datafile import Json, dump
 from circlebh.render.palette import Palette
+from circlebh.render.text import font, number
 from circlebh.viewport import Viewport
 from circlebh.world.birth import copy_variants, shot_interval, spread_directions
 from circlebh.world.cards import Loadout, apply
@@ -78,9 +74,6 @@ SHADE_ALPHA = 190
 LIFT = 0.15
 """Cuánto se corre la tarjeta hacia su lado al darse vuelta, como fracción de su alto:
 así se ve si gira hacia arriba o hacia abajo."""
-FONT_SIZES = 16
-"""Cuántos tamaños de letra se guardan: la mano usa seis, y al cambiar el tamaño de la
-ventana, los de antes se sueltan."""
 TEXT_FIT = 0.86
 """Lo más ancho que puede ser un texto, como fracción del ancho de la tarjeta."""
 PREVIEW_SECONDS = 8.0
@@ -621,35 +614,6 @@ def _monomial(i: int) -> str:
     if i == 1:
         return "v·t"
     return f"c{_sub(i)}·t{str(i).translate(SUPERSCRIPTS)}"
-
-
-def number(value: float) -> str:
-    """Un número para leer: tres cifras, coma decimal y el signo menos de verdad."""
-    if isinstance(value, int):
-        text = str(value)
-    elif abs(value) >= 100:
-        text = f"{value:.0f}"
-    else:
-        text = f"{value:.3g}"
-    return text.replace(".", ",").replace("-", "−")
-
-
-def font(size: int) -> pygame.font.Font:
-    """Tektur en `size` píxeles."""
-    return _font(max(1, size))
-
-
-@lru_cache(maxsize=FONT_SIZES)
-def _font(size: int) -> pygame.font.Font:
-    # Cada fuente lee su propio archivo en memoria: pygame lo sigue leyendo mientras
-    # la fuente vive. Con tope: al arrastrar la ventana, cada alto pediría otra.
-    return pygame.font.Font(io.BytesIO(_font_file()), size)
-
-
-@cache
-def _font_file() -> bytes:
-    """El archivo de Tektur, leído del paquete con `importlib.resources`."""
-    return resources.files("circlebh").joinpath("fonts/Tektur.ttf").read_bytes()
 
 
 def _centered(

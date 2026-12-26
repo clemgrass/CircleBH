@@ -20,9 +20,14 @@ from circlebh.controls import (
     stick_intent,
 )
 from circlebh.pilot import pilot_intent
-from circlebh.render.hud import draw_experience_border, ease_toward
+from circlebh.render.filters import apply_filter
+from circlebh.render.hud import (
+    draw_coordinates,
+    draw_experience_border,
+    ease_toward,
+)
 from circlebh.render.palette import DARK
-from circlebh.render.plane import draw_axes, draw_letterbox
+from circlebh.render.plane import draw_axes, draw_grid, draw_letterbox
 from circlebh.render.world_view import draw_world
 from circlebh.scenes.death import EFFECT_STEPS, DeathScreen
 from circlebh.scenes.hand import HandScene
@@ -30,7 +35,7 @@ from circlebh.scenes.music import MusicPlayer, music_enabled
 from circlebh.scenes.scenarios import SCENARIOS, Scenario
 from circlebh.seeds import next_seed
 from circlebh.settings import Settings
-from circlebh.viewport import Viewport, camera_center
+from circlebh.viewport import Viewport, between, camera_center
 from circlebh.world.cards import Offer
 from circlebh.world.clock import STEP
 from circlebh.world.director import bar_at, start_from
@@ -184,6 +189,7 @@ class GameScene:
             # partida, como la simulación: nunca con la del mundo (decisión 13).
             chooser=random.Random(seed),
             moves=demo.hand_moves if demo is not None else (),
+            resume_seconds=self.settings.hand.resume_seconds,
         )
         self.shown_levels = 0.0
         """Los niveles que muestra el borde, con su parte de la vuelta: sigue a la
@@ -228,14 +234,13 @@ class GameScene:
         """Avanza `world` un paso con la intención de este momento, o cuenta la muerte.
 
         El tema avanza en todos los pasos, también con el jugador muerto, salvo en los
-        que la mano detiene al mundo: en el frenado avanza con él, y con la mano
-        abierta, no. Lo que se oye pasa por `deck`, que lee el tema a la velocidad del
-        mundo y lo cruza con la música de la mano (decisión 16).
+        que la mano detiene al mundo: en el frenado y en el arranque avanza con él, y
+        con la mano abierta, no. Lo que se oye pasa por `deck`, que lee el tema a la
+        velocidad del mundo y lo cruza con la música de la mano (decisión 16).
         """
         paused = False
         if not self.world.game_over:
-            advanced = self.hand.step(self.world, self.advance)
-            paused = not advanced and (bool(self.world.hand) or self.world.freezing > 0)
+            paused = not self.hand.step(self.world, self.advance)
         else:
             self.dead_steps += 1
             if self.demo is not None and self.dead_steps >= DEMO_RESTART_STEPS:
@@ -276,18 +281,29 @@ class GameScene:
         deadzone = self.settings.controls.stick_deadzone
         return combine(keys_intent(), *self.gamepads.intents(deadzone))
 
-    def viewport(self, screen: pygame.Surface) -> Viewport:
-        """La cámara de este frame: el jugador, más el desplazamiento, va al centro."""
+    def viewport(self, screen: pygame.Surface, fraction: float = 1.0) -> Viewport:
+        """La cámara de este frame: el jugador, donde se dibuja, más el desplazamiento,
+        va al centro."""
         camera = self.settings.camera
-        center = camera_center(self.world.player.position, camera.offset)
+        player = self.world.player
+        target = between(player.previous, player.position, fraction)
+        center = camera_center(target, camera.offset)
         return Viewport(screen.get_size(), camera.fov, center)
 
-    def draw(self, screen: pygame.Surface) -> None:
-        viewport = self.viewport(screen)
+    def draw(self, screen: pygame.Surface, alpha: float | None = None) -> None:
+        """Dibuja la partida. `alpha` es la parte del paso siguiente que ya transcurrió:
+        lo que se mueve va entre sus dos últimos pasos (ADR 0038). Sin `alpha`, como en
+        las capturas, cada cosa va donde está."""
+        fraction = 1.0
+        if alpha is not None and not self.world.game_over:
+            fraction = self.hand.fraction(self.world, alpha)
+        viewport = self.viewport(screen, fraction)
         draw_letterbox(screen, viewport, self.palette)
         # Lo que cruza el borde del área útil, como un eje grueso o un círculo, no se
         # dibuja sobre las franjas.
         screen.set_clip(viewport.rect)
+        if self.settings.visual.grid:
+            draw_grid(screen, viewport, self.palette)
         draw_axes(screen, viewport, self.palette)
         draw_world(
             screen,
@@ -296,7 +312,9 @@ class GameScene:
             self.palette,
             self.settings.debug.show_hitboxes,
             self.settings.bullets.fade,
+            fraction,
         )
+        draw_coordinates(screen, viewport, self.world.player.position, self.palette)
         lap = self.shown_levels - math.floor(self.shown_levels)
         draw_experience_border(screen, viewport, lap, self.palette)
         self.hand.draw(screen, viewport, self.world, self.palette)
@@ -314,3 +332,5 @@ class GameScene:
                 show_hint=self.demo is None,
             )
         screen.set_clip(None)
+        chosen = self.demo.filter if self.demo is not None else ""
+        apply_filter(screen, chosen or self.settings.visual.filter, self.palette)
