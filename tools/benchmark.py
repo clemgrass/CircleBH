@@ -1,4 +1,4 @@
-"""Mide los milisegundos por paso de `World.update` en dos escenarios cargados (ADR 0006).
+"""Mide los milisegundos por paso de `World.update` en escenarios cargados (ADR 0006).
 
 - **enjambre:** 300 hexágonos apretados alrededor del jugador quieto (ADR 0021).
 - **jefe:** un enemigo de 100 líneas, solo y al alcance del arma, para medir las balas
@@ -7,6 +7,8 @@
   que fija el tope (decisión 73).
 - **infinito-tarde:** lo mismo, con la rapidez en su tope y el triple de cadencia, que
   crece sin tope (ADR 0037).
+- **arsenal:** el infinito contra cuatro armas muy mejoradas, con cientos de balas a la
+  vez (ADR 0040).
 
 En todos, el arma dispara, el contacto no termina la partida y no aparecen enemigos
 nuevos, así que se mide siempre lo mismo. La meta es menos de 16,6 ms por paso: 60 FPS.
@@ -23,12 +25,21 @@ from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import BALANCE, EnemyPrice, StarPolygonShape
+from circlebh.balance import (
+    BALANCE,
+    CooldownCadence,
+    EnemyPrice,
+    HarmonicTerm,
+    PierceHit,
+    RotatedSpread,
+    StarPolygonShape,
+)
 from circlebh.world.danger import NEUTRAL, Danger
 from circlebh.world.director import body_weight, deck_weights
 from circlebh.world.enemy import Enemy
 from circlebh.world.game import World
 from circlebh.world.swarm import lattice
+from circlebh.world.weapons import ProjectileWeapon
 
 WARMUP_STEPS = 60
 MEASURED_STEPS = 600
@@ -46,9 +57,10 @@ QUIET = replace(
         BALANCE.director,
         sections=(replace(BALANCE.director.sections[0], deck=()),),
     ),
+    experience=replace(BALANCE.experience, base=1e9),
 )
 """El balance real, sin apariciones durante la medición: un director sin mazo no
-compra."""
+compra. Y sin subir de nivel: con la mano abierta el mundo se detiene."""
 
 
 def swarm_world() -> World:
@@ -107,6 +119,35 @@ def endless_world(danger: Danger) -> World:
     return world
 
 
+def arsenal_world() -> World:
+    """El tope de cuerpos contra cuatro armas muy mejoradas: cada una reparte ocho puntos
+    por disparo, que ondulan, atraviesan y viven más de un segundo.
+
+    Los enemigos tienen 40 líneas para que aguanten toda la medición: con los del mazo,
+    el plano queda vacío en un segundo."""
+    world = World(QUIET, random.Random(1), lethal=False)
+    hexagon = QUIET.enemies["hexagon"]
+    sturdy = replace(hexagon, shape=StarPolygonShape(vertices=40, steps=(1,)))
+    positions = lattice(Vector2(), BALANCE.director.max_alive, ENDLESS_SPACING)
+    world.enemies = [Enemy(sturdy, position) for position in positions]
+    spec = BALANCE.weapon
+    spec = replace(
+        spec,
+        birth=replace(
+            spec.birth,
+            cadence=CooldownCadence("cooldown", 0.15),
+            spread=RotatedSpread("rotated", 8),
+        ),
+        path=(*spec.path, HarmonicTerm("harmonic", "normal", 30.0, 8.0, 0.0)),
+        hit=(PierceHit("pierce", 8),),
+    )
+    for rank in range(4):
+        name = f"f{rank + 1}"
+        world.arsenal[name] = ProjectileWeapon(spec, rank)
+        world.taken[name] = ()
+    return world
+
+
 def measure(make_world: Callable[[], World]) -> tuple[float, float]:
     """El promedio y el percentil 95 de un paso, en ms."""
     world = make_world()
@@ -127,6 +168,7 @@ def main() -> int:
         ("jefe", boss_world),
         ("infinito", lambda: endless_world(NEUTRAL)),
         ("infinito-tarde", lambda: endless_world(LATE)),
+        ("arsenal", arsenal_world),
     ]
     for name, make_world in cases:
         mean, p95 = measure(make_world)

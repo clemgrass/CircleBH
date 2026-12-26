@@ -20,11 +20,13 @@ from circlebh.balance import (
     DirectorSpec,
     EndlessSpec,
     EnemySpec,
+    OvertimeSpec,
     SectionSpec,
     SeekSpec,
     SpawningSpec,
 )
 from circlebh.world.clock import STEP
+from circlebh.world.danger import NEUTRAL, danger_of
 from circlebh.world.director import (
     PHRASE_BARS,
     Director,
@@ -80,15 +82,23 @@ def seccion(
 ESPEC_INFINITO = EndlessSpec(doubling=4.0, step=0.5, speed_cap=1.5)
 """Se duplica cada 4 compases, para que los tests del infinito sean cortos."""
 
+APURO = OvertimeSpec(patience=8.0, rise=2.0)
+"""Una oleada tiene 8 compases. Después, el peligro sube un nivel cada 2."""
+
 
 def tema(
     *secciones: SectionSpec,
     bpm: float = 124.0,
     max_alive: int = 300,
     endless: EndlessSpec = ESPEC_INFINITO,
+    overtime: OvertimeSpec = APURO,
 ) -> DirectorSpec:
     return DirectorSpec(
-        bpm=bpm, max_alive=max_alive, sections=secciones, endless=endless
+        bpm=bpm,
+        max_alive=max_alive,
+        sections=secciones,
+        endless=endless,
+        overtime=overtime,
     )
 
 
@@ -324,6 +334,30 @@ def test_oleada_no_termina_con_uno_vivo() -> None:
     assert director.waiting
     # La música pregunta por compases futuros: mientras espera, todos son del drop.
     assert director.section_at(1000.0).name == "drop"
+
+
+@pytest.mark.parametrize("nivel", [1, 2, 5])
+def test_oleada_que_se_alarga_sube_el_peligro(nivel: int) -> None:
+    # Parte en el compás 4 y tiene 8 de paciencia: desde el 12, un nivel cada 2, con la
+    # misma escala del infinito (ADR 0041).
+    director, _ = limpiar_en(math.inf, 12.0 + 2.0 * nivel)
+    esperado = danger_of(nivel, ESPEC_INFINITO)
+    assert director.danger.speed == pytest.approx(esperado.speed, abs=0.01)
+    assert director.danger.cadence == pytest.approx(esperado.cadence, abs=0.01)
+    assert director.danger.speed > 1
+
+
+def test_oleada_dentro_de_su_paciencia_no_sube_el_peligro() -> None:
+    # Borde: justo antes de que se acabe la paciencia, todo sigue igual.
+    director, _ = limpiar_en(math.inf, 11.99)
+    assert director.danger == NEUTRAL
+
+
+def test_al_limpiar_la_oleada_el_peligro_vuelve_a_lo_normal() -> None:
+    # Negativo: el atraso se paga solo mientras dura. El respiro es un respiro.
+    director, _ = limpiar_en(20.0, 21.0)
+    assert not director.waiting
+    assert director.danger == NEUTRAL
 
 
 @pytest.mark.parametrize(
@@ -674,6 +708,16 @@ def test_secciones_empiezan_en_una_frase() -> None:
             tema(infinito(), endless=replace(ESPEC_INFINITO, speed_cap=1.0)),
             ENEMIGOS,
             "endless.speed_cap",
+        ),
+        (
+            tema(infinito(), overtime=replace(APURO, patience=-1.0)),
+            ENEMIGOS,
+            "overtime.patience",
+        ),
+        (
+            tema(infinito(), overtime=replace(APURO, rise=0.0)),
+            ENEMIGOS,
+            "overtime.rise",
         ),
         # Una formación que nunca cabe bajo el tope dejaría al infinito sin comprar.
         (

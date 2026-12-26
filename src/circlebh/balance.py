@@ -578,6 +578,18 @@ class EndlessSpec:
 
 
 @dataclass(frozen=True)
+class OvertimeSpec:
+    """El apuro de una oleada que no se limpia: el peligro sube con la misma escala del
+    infinito, hasta que la limpias o te alcanza (ADR 0041)."""
+
+    patience: float
+    """Cuántos compases tiene una oleada antes de apurarse."""
+
+    rise: float
+    """Después, cada cuántos compases sube un nivel."""
+
+
+@dataclass(frozen=True)
 class DirectorSpec:
     """El director: la forma del tema que sigue la partida (ADR 0025)."""
 
@@ -586,14 +598,17 @@ class DirectorSpec:
 
     max_alive: int
     """El tope de cuerpos del modo infinito: los vivos y los de la cola, cada uno por los
-    cuerpos que puede llegar a ser. Sale de medir con `poe benchmark` cuántos caben en
-    16,6 ms por paso (decisión 73)."""
+    cuerpos que puede llegar a ser. Es una regla del juego: deja siempre por dónde
+    escapar (ADR 0040)."""
 
     sections: tuple[SectionSpec, ...]
     """Las secciones, en orden."""
 
     endless: EndlessSpec
     """Los números propios del modo infinito."""
+
+    overtime: OvertimeSpec
+    """Lo que pasa con una oleada que se alarga."""
 
 
 @dataclass(frozen=True)
@@ -1786,19 +1801,20 @@ BALANCE = Balance(
                 kind="nested",
                 layers=(
                     LayerSpec(
-                        sides=40, scale=1.0, holds=0.45, brood="triangle", count=4
+                        sides=128, scale=1.0, holds=0.4, brood="triangle", count=4
                     ),
                     LayerSpec(
-                        sides=28, scale=0.72, holds=0.4, brood="hexagon", count=6
+                        sides=84, scale=0.77, holds=0.4, brood="hexagon", count=6
                     ),
+                    LayerSpec(sides=52, scale=0.55, holds=0.4, brood="square", count=6),
                     LayerSpec(
-                        sides=16, scale=0.46, holds=0.3, brood="triangle", count=5
+                        sides=28, scale=0.35, holds=0.3, brood="triangle", count=5
                     ),
-                    LayerSpec(sides=6, scale=0.22, holds=0.0, brood="", count=0),
+                    LayerSpec(sides=8, scale=0.16, holds=0.0, brood="", count=0),
                 ),
             ),
-            radius=150.0,
-            speed=70.0,
+            radius=180.0,
+            speed=200.0,
             friction=2.0,
             spin=0.25,
             anchored=False,
@@ -1806,27 +1822,38 @@ BALANCE = Balance(
             solitary=True,
             charge_per_line=0.1,
             mass_per_line=5.0,
-            patterns=(SeekSpec(kind="seek", strength=140.0),),
+            patterns=(
+                OrbitSpec(
+                    kind="orbit",
+                    radius=300.0,
+                    stiffness=5.0,
+                    tangential=50.0,
+                    follow=False,
+                ),
+            ),
             threat=400.0,
             actions=(
                 BarrageSpec(
                     kind="barrage",
-                    speed=200.0,
+                    speed=230.0,
                     warning=0.5,
                     max_distance=620.0,
                     clearance=60.0,
                     phases=(
                         BarragePhase(
-                            arms=5, turn=0.3, mirror=False, hits=4, bars=2.0, rest=1.5
+                            arms=17, turn=0.13, mirror=False, hits=6, bars=2.0, rest=0.5
                         ),
                         BarragePhase(
-                            arms=6, turn=0.22, mirror=False, hits=5, bars=2.0, rest=1.5
+                            arms=20, turn=0.22, mirror=False, hits=7, bars=2.0, rest=0.5
                         ),
                         BarragePhase(
-                            arms=5, turn=0.16, mirror=True, hits=6, bars=2.0, rest=1.0
+                            arms=13, turn=0.1, mirror=True, hits=6, bars=2.0, rest=0.5
                         ),
                         BarragePhase(
-                            arms=8, turn=0.12, mirror=True, hits=8, bars=3.0, rest=1.0
+                            arms=22, turn=0.2, mirror=False, hits=8, bars=2.0, rest=0.5
+                        ),
+                        BarragePhase(
+                            arms=17, turn=0.13, mirror=True, hits=8, bars=3.0, rest=0.5
                         ),
                     ),
                 ),
@@ -1861,7 +1888,7 @@ BALANCE = Balance(
                 kind="build",
                 bars=24.0,
                 budget_start=1.0,
-                budget_end=2.0,
+                budget_end=1.6,
                 burst=0.0,
                 layers=(1, 3),
                 deck=(
@@ -1878,7 +1905,7 @@ BALANCE = Balance(
                 bars=8.0,
                 budget_start=0.0,
                 budget_end=0.0,
-                burst=30.0,
+                burst=13.0,
                 layers=(3, 3),
                 deck=(
                     DeckEntry(enemy="hexagon", weight=1.0),
@@ -1931,7 +1958,7 @@ BALANCE = Balance(
                 bars=8.0,
                 budget_start=0.0,
                 budget_end=0.0,
-                burst=50.0,
+                burst=24.0,
                 layers=(3, 3),
                 deck=(
                     DeckEntry(enemy="hexagon", weight=1.0),
@@ -1979,6 +2006,7 @@ BALANCE = Balance(
             ),
         ),
         endless=EndlessSpec(doubling=16.0, step=0.25, speed_cap=1.9),
+        overtime=OvertimeSpec(patience=16.0, rise=4.0),
     ),
     merge=MergeSpec(
         enemy="star", count=5, into="red_star", beats=3, release=1.5, fade_beats=1.0
@@ -1990,24 +2018,24 @@ BALANCE = Balance(
         title="Punto",
         birth=BirthSpec(
             aim=RankedAim(kind="ranked", order="nearest"),
-            cadence=CooldownCadence(kind="cooldown", seconds=0.6),
+            cadence=CooldownCadence(kind="cooldown", seconds=0.35),
             origin=PlayerOrigin(kind="player"),
             spread=SingleSpread(kind="single"),
             copies=(),
         ),
-        path=(AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 300.0)),),
+        path=(AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 450.0)),),
         anchor=BirthAnchor(kind="birth"),
         hit=(),
         end=VanishEnd(kind="vanish"),
         trail=TrailSpec(gap=0.0, lifetime=2.0),
-        payload=PayloadSpec(size=0.0, growth=0.0, lines=1),
+        payload=PayloadSpec(size=6.0, growth=0.0, lines=1),
         reach=700.0,
         lifetime=0.0,
         tau=0.5,
     ),
     enemy_bullet=EnemyBulletSpec(speed=330.0, radius=4.0),
     regrow=RegrowSpec(fade=0.4),
-    experience=ExperienceSpec(charge=3.0, friction=3.0, base=6.0, exponent=1.5),
+    experience=ExperienceSpec(charge=3.0, friction=3.0, base=1.5, exponent=1.1),
     level_up=LevelUpSpec(
         freeze_steps=12, hand_size=3, max_weapons=4, rerolls=1, banishes=1
     ),
@@ -2114,7 +2142,7 @@ BALANCE = Balance(
                 values=(2.399963229728653, 2.5132741228718345, 2.356194490192345),
                 lifetime=0.0,
             ),
-            price=NoPrice(kind="none"),
+            price=BudgetPrice(kind="budget", factor=0.85),
         ),
         "aim_farthest": CardSpec(
             title="Apuntar al más lejano",
@@ -2165,9 +2193,9 @@ BALANCE = Balance(
             weapons=(),
             change=SetChange(
                 kind="set",
-                value=CentroidAim(kind="centroid", radius=200.0),
+                value=CentroidAim(kind="centroid", radius=400.0),
                 field="radius",
-                values=(200.0, 300.0),
+                values=(400.0, 550.0),
                 lifetime=0.0,
             ),
             price=NoPrice(kind="none"),
@@ -2179,7 +2207,7 @@ BALANCE = Balance(
             weapons=(),
             change=SetChange(
                 kind="set",
-                value=MotionCadence(kind="motion", seconds=0.6, rate=-0.5),
+                value=MotionCadence(kind="motion", seconds=0.5, rate=-0.5),
                 field="",
                 values=(0.0,),
                 lifetime=0.0,
@@ -2193,7 +2221,7 @@ BALANCE = Balance(
             weapons=(),
             change=SetChange(
                 kind="set",
-                value=MotionCadence(kind="motion", seconds=0.4, rate=1.0),
+                value=MotionCadence(kind="motion", seconds=0.18, rate=1.0),
                 field="",
                 values=(0.0,),
                 lifetime=0.0,
@@ -2207,9 +2235,9 @@ BALANCE = Balance(
             weapons=(),
             change=SetChange(
                 kind="set",
-                value=RhythmCadence(kind="rhythm", hits=4),
+                value=RhythmCadence(kind="rhythm", hits=6),
                 field="hits",
-                values=(4.0, 5.0, 7.0),
+                values=(6.0, 7.0, 9.0),
                 lifetime=0.0,
             ),
             price=NoPrice(kind="none"),
@@ -2488,9 +2516,9 @@ BALANCE = Balance(
             weapons=(),
             change=AddChange(
                 kind="add",
-                elements=(DragTerm(kind="drag", tau=0.5),),
+                elements=(DragTerm(kind="drag", tau=0.8),),
                 field="tau",
-                values=(0.5, 0.8),
+                values=(0.8, 1.2),
                 lifetime=3.0,
             ),
             price=NoPrice(kind="none"),

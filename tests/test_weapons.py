@@ -5,6 +5,7 @@ import random
 from dataclasses import replace
 
 import pytest
+from arma_de_prueba import POINT
 from pygame.math import Vector2
 
 from circlebh.balance import (
@@ -37,7 +38,6 @@ from circlebh.world.weapons import ProjectileWeapon, Weapon, check_weapons
 
 # 0,5 s = 30 pasos entre disparos; 600 / 60 = 10 unidades por paso; 700 / 10 = 70 pasos
 # de vida.
-POINT = BALANCE.weapon
 SPEED = 600.0
 
 
@@ -395,8 +395,11 @@ def golpes_de_la_demo(seed: int, seconds: float) -> list[tuple[int, int, int]]:
     """Los golpes de la demo, sin morir, como `(paso, enemigo, línea)`.
 
     Sin subir de nivel: la lista se grabó antes de que hubiera mano, y la mano detiene
-    al mundo hasta que alguien elige."""
-    sin_niveles = replace(BALANCE, experience=replace(BALANCE.experience, base=1e9))
+    al mundo hasta que alguien elige. Con el arma de los tests: así, afinar el arma del
+    balance no obliga a grabar la lista de nuevo."""
+    sin_niveles = replace(
+        BALANCE, weapon=POINT, experience=replace(BALANCE.experience, base=1e9)
+    )
     world = World(sin_niveles, random.Random(seed), lethal=False)
     # Guardar a los enemigos, y no solo su `id`, evita que un muerto le preste su `id`
     # a uno nuevo.
@@ -788,6 +791,25 @@ def test_los_puntos_no_dejan_rastro() -> None:
         paso(weapon, Vector2(), [])
     assert all(p.spec.trail.gap == 0 for p in puntos_del_rastro(weapon))
     assert len(puntos_del_rastro(weapon)) == 2
+
+
+def test_un_punto_que_crece_alcanza_al_que_estaba_lejos() -> None:
+    # Borde: el punto no se mueve, pero su radio sí crece. A 176 de la línea, la toca
+    # recién cuando mide eso: buscar vecinos con su tamaño al nacer no la vería nunca.
+    crece = replace(
+        SPEC,
+        payload=replace(SPEC.payload, size=0.0, growth=200.0),
+        trail=TrailSpec(gap=0.1, lifetime=2.0),
+    )
+    weapon = un_disparo(crece)
+    for _ in range(6):
+        paso(weapon, Vector2(), [])
+    weapon.bullets = puntos_del_rastro(weapon)
+    lejos = enemigo(260, 0)
+    golpes: list[Event] = []
+    for _ in range(100):
+        golpes += weapon.update(contexto(Vector2(5000, 0), [lejos]))
+    assert sum(isinstance(e, Hit) for e in golpes) == 1
 
 
 def test_gap_cero_no_deja_rastro() -> None:

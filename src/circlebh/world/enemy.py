@@ -16,6 +16,7 @@ from circlebh.world.actions import make_action
 from circlebh.world.clock import STEP
 from circlebh.world.collisions import (
     circles_touch,
+    closest_point_on_segment,
     segment_circle_entry,
     segment_distance,
     segment_touches_circle,
@@ -356,9 +357,15 @@ class Enemy:
             relative_start, relative_end, Vector2(), envelope
         ):
             return None
+        # Una línea más lejos del inicio que todo el tramo más el radio no se puede tocar.
+        # `ENVELOPE_SLACK` deja del lado seguro el redondeo.
+        reach = radius + relative_start.distance_to(relative_end) + ENVELOPE_SLACK
         best: tuple[float, int] | None = None
         for k in self.edges:
             a, b = self.figure[k]
+            nearest = closest_point_on_segment(relative_start, a, b)
+            if relative_start.distance_to(nearest) > reach:
+                continue
             distance, t = segment_distance(relative_start, relative_end, a, b)
             if distance <= radius and (best is None or t < best[0]):
                 best = (t, k)

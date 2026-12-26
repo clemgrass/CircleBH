@@ -31,7 +31,7 @@ from circlebh.world.birth import (
     shot_origin,
     spread_directions,
 )
-from circlebh.world.bullets import Bullet, make_bullet, trail_point
+from circlebh.world.bullets import Bullet, TrailPoint, make_bullet, trail_point
 from circlebh.world.collisions import segment_touches_circle
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
@@ -126,6 +126,10 @@ class ProjectileWeapon(Weapon):
         born: list[Bullet] = []
         for bullet in self.bullets:
             bullet.step(anchor=context.player_position, context=context)
+            if isinstance(bullet, TrailPoint) and context.nearby.is_empty(bullet.cells):
+                if not bullet.expired:
+                    remaining.append(bullet)
+                continue
             if bullet.drops_trail:
                 born.append(trail_point(bullet))
             if bullet.orbiting is not None:
@@ -134,7 +138,10 @@ class ProjectileWeapon(Weapon):
                 if bullet.orbiting.alive and not bullet.expired:
                     remaining.append(bullet)
                 continue
-            strike = self._strike(bullet, context.enemies)
+            near = context.nearby.to_segment(
+                bullet.previous, bullet.position, bullet.size
+            )
+            strike = self._strike(bullet, near) if near else None
             if strike is not None:
                 lines = bullet.spec.payload.lines
                 for edge in strike.enemy.remove_edges(strike.edge, lines):
@@ -175,17 +182,18 @@ class ProjectileWeapon(Weapon):
         newborn = bullet.born_on if bullet.steps <= 1 else None
         best: tuple[float, int, Enemy, int] | None = None
         size = bullet.size
+        start, end = bullet.previous, bullet.position
         for index, enemy in enumerate(enemies):
             if enemy is newborn or bullet.skips(enemy):
                 continue
-            crossing = enemy.touched_by(bullet.previous, bullet.position, size)
+            crossing = enemy.touched_by(start, end, size)
             if crossing is not None and (best is None or crossing[0] < best[0]):
                 t, k = crossing
                 best = (t, index, enemy, k)
         if best is None:
             return None
         t, _, enemy, k = best
-        point = bullet.previous.lerp(bullet.position, t)
+        point = start.lerp(end, t)
         return Strike(enemy, k, point, enemy.line_normal(k, point))
 
     def _fire(self, context: WeaponContext) -> bool:

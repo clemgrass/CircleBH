@@ -40,6 +40,7 @@ from circlebh.balance import (
     PlayerSpec,
     SetChange,
     SpreadSpec,
+    StepAim,
     WeaponSpec,
 )
 from circlebh.world.terms import derive, has_normal_part, integrate
@@ -583,6 +584,14 @@ def _outcomes(
     if mirrors and not has_normal_part(now):
         # N5: sin nada que se aparte de `û`, la copia reflejada coincide.
         return []
+    blind = isinstance(change, SetChange) and isinstance(change.value, StepAim)
+    if blind and not any(
+        not isinstance(weapon.birth.aim, StepAim)
+        for other, weapon in current.items()
+        if other != target
+    ):
+        # Siempre queda un arma que apunta: sin ninguna, un drop no termina (ADR 0041).
+        return []
     values = change.values if not isinstance(change, OperatorChange) else (0.0,)
     outcomes = []
     for value in values:
@@ -624,7 +633,8 @@ def _allowed(
       un `set` no se ofrece si otro ya puso ese campo, y una perilla `set`, si otra ya
       puso ese número;
     - un `add` de un `kind` que el arma ya tiene no se ofrece, salvo los que se suman
-      (`STACKABLE`): dos `pierce` serían un `count` mayor, y eso lo hace su perilla.
+      (`STACKABLE`): dos `pierce` serían un `count` mayor, y eso lo hace su perilla;
+    - la duración del rastro no se ofrece sin rastro: sería una tarjeta sin efecto.
     """
     before = [cards[offer.card].change for offer in taken]
     match change:
@@ -637,6 +647,8 @@ def _allowed(
                 not isinstance(c, SetChange) or _slot_of(c.value) != slot
                 for c in before
             )
+        case KnobChange(field="trail.lifetime"):
+            return current.trail.gap > 0
         case KnobChange(op="set"):
             return all(
                 not (

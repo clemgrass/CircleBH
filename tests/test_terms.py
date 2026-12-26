@@ -9,12 +9,12 @@ import math
 from dataclasses import replace
 
 import pytest
+from arma_de_prueba import POINT
 from hypothesis import given
 from hypothesis import strategies as st
 from pygame.math import Vector2
 
 from circlebh.balance import (
-    BALANCE,
     AdvanceTerm,
     DragTerm,
     HarmonicTerm,
@@ -30,7 +30,6 @@ from circlebh.world.terms import (
     turning,
 )
 
-POINT = BALANCE.weapon
 TIEMPOS = st.floats(min_value=0, max_value=3, allow_nan=False)
 COEFICIENTES = st.lists(
     # Sin subnormales: `τ·5e-324` se redondea a 0, y eso es del float, no del operador.

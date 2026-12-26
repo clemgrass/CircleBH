@@ -36,13 +36,15 @@ Cómo ataca:
 - **La figura `nested`** es una lista de capas, de afuera hacia adentro. Cada una trae sus lados, su escala y `holds`, la fracción de líneas con que ya no se sostiene.
 - **Al llegar a `holds · lados`, la capa se quiebra:** caen sus demás líneas y salen los enemigos que diga la capa. Nada protege a las de adentro: una bala que pasa por un hueco les pega.
 - **El ataque `barrage`** tiene una fase por capa quebrada. Cada fase dispara `Cₙ` puntos en los golpes de `E(k, 16)`, gira entre un golpe y otro y puede reflejarse. Calla unos compases entre rondas, y cada fase nueva parte callada: ese silencio es el aviso.
+- **Se queda cerca.** Orbita al jugador en vez de perseguirlo. Cuando perseguía, bastaba correr en línea recta para que no disparara nunca: en 126 peleas medidas no ganó ninguna (ADR 0041).
+- **Sus balas son apenas más lentas que el jugador.** Correr siempre sirve de último recurso, pero no de plan.
 
 ### Consecuencias
 
 - Bueno: el jefe se describe entero en el balance, y otro jefe es otro dato.
 - Bueno: el ataque cae en el golpe de la música sin que `world/` conozca la música.
 - Malo: quebrar regala las últimas líneas de cada capa.
-- Malo: con 90 líneas, cada bala dentro de su envolvente cuesta más (ADR 0020).
+- Malo: con 300 líneas, cada bala dentro de su envolvente cuesta más (ADR 0020).
 
 ### Confirmación
 

@@ -126,8 +126,9 @@ def on_hit(
                 return False, [_orbiter(bullet, strike, omega, seconds, context)]
             case SplitHit(count=m, depth=depth) if _use(bullet, "split", depth):
                 # Al final: la bala no siguió con ninguna de las anteriores.
+                spec = _without_trail(bullet.spec)
                 return False, [
-                    child(bullet, strike.point, direction, context)
+                    child(bullet, strike.point, direction, context, spec=spec)
                     for direction in _around(u, m)
                 ]
     return False, []
@@ -201,6 +202,12 @@ def _neighbor(
     )
 
 
+def _without_trail(spec: WeaponSpec) -> WeaponSpec:
+    """`spec` sin rastro, para las hijas que nacen de a varias. Con él, cada disparo se
+    multiplicaría dos veces: por las hijas y por los puntos que deja cada una."""
+    return replace(spec, trail=replace(spec.trail, gap=0.0))
+
+
 def _around(u: Vector2, m: int) -> list[Vector2]:
     """`m` direcciones en `Cₘ`, la primera `u`. Con menos de una, una sola: así una
     plantilla con `count` 0 no divide por cero."""
@@ -214,7 +221,7 @@ def on_end(bullet: Bullet, context: WeaponContext) -> list[Bullet]:
     `vanish`, para que no se repitan sin fin."""
     match bullet.spec.end:
         case BurstEnd(count=m):
-            spec = replace(bullet.spec, end=VanishEnd(kind="vanish"))
+            spec = replace(_without_trail(bullet.spec), end=VanishEnd(kind="vanish"))
             u = _heading(bullet)
             return [
                 child(bullet, bullet.position, direction, context, spec=spec)

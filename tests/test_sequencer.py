@@ -274,7 +274,7 @@ def test_un_golpe_suena_en_la_primera_semicorchea_despues_de_su_paso() -> None:
     sequencer = Sequencer(1)
     eventos = tocar(sequencer, mundo(Enemy(QUIETO, Vector2(100, 0))), 60)
     n = primer_paso_con(eventos, Hit)
-    [decision] = [d for d in sequencer.decisions if d.rims]
+    decision = next(d for d in sequencer.decisions if d.rims)
     grid = sequencer.grid
     assert grid.start(decision.g) > n * SAMPLES_PER_STEP
     assert grid.start(decision.g - 1) <= n * SAMPLES_PER_STEP

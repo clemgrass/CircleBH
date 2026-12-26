@@ -25,7 +25,7 @@ from circlebh.balance import (
     StarPolygonShape,
 )
 from circlebh.world.clock import STEP
-from circlebh.world.danger import NEUTRAL, Danger, danger_at
+from circlebh.world.danger import NEUTRAL, Danger, danger_at, danger_of
 from circlebh.world.spawning import FORMATIONS, check_spawning
 
 STEPS_PER_MINUTE = round(60 / STEP)
@@ -166,6 +166,7 @@ def _validate(
     if not spec.sections:
         raise ValueError("director.sections: el tema necesita al menos una sección")
     _validate_endless(spec)
+    _validate_overtime(spec)
     for index, section in enumerate(spec.sections):
         where = f"director.sections[{section.name}]"
         if section.kind == "endless":
@@ -215,6 +216,14 @@ def _validate_endless(spec: DirectorSpec) -> None:
         raise ValueError("director.endless.step: tiene que ser mayor que 0")
     if endless.speed_cap <= 1:
         raise ValueError("director.endless.speed_cap: tiene que ser mayor que 1")
+
+
+def _validate_overtime(spec: DirectorSpec) -> None:
+    """Rechaza un apuro que partiría antes que la oleada, o que subiría de golpe."""
+    if spec.overtime.patience < 0:
+        raise ValueError("director.overtime.patience: no puede ser negativo")
+    if spec.overtime.rise <= 0:
+        raise ValueError("director.overtime.rise: tiene que ser mayor que 0")
 
 
 def _validate_endless_section(
@@ -287,6 +296,8 @@ class Director:
         self._entered = -1
         """La última sección que ya hizo lo de su primer paso: una oleada compra ahí."""
         self._waiting = False
+        self._bar = 0.0
+        """El compás del último paso."""
         self._spent = 0.0
         self._excess = 0.0
         """Lo que el infinito ganó y no pudo gastar por el tope. Nunca baja."""
@@ -321,11 +332,15 @@ class Director:
     @property
     def danger(self) -> Danger:
         """El peligro que pone el tema en este paso: el que compra el excedente en el
-        infinito, y el neutro fuera de él."""
+        infinito, y el del apuro en una oleada que se alarga. Fuera de eso, el neutro."""
         section = self.section
-        if section.kind != "endless":
+        if section.kind == "endless":
+            return danger_at(self._excess, section.budget_start, self.spec.endless)
+        overtime = self.spec.overtime
+        late = self._bar - self._starts[self.section_index] - overtime.patience
+        if not self._waiting or late <= 0:
             return NEUTRAL
-        return danger_at(self._excess, section.budget_start, self.spec.endless)
+        return danger_of(late / overtime.rise, self.spec.endless)
 
     def section_at(self, bar: float) -> SectionSpec:
         """La sección del compás `bar`. Antes del compás 0 es la primera, y después del
@@ -348,7 +363,7 @@ class Director:
         que no alcanza ni para uno se pierde. Una oleada no gasta al terminar: lo que le
         sobró se pierde.
         """
-        bar = bar_at(steps, self.spec.bpm)
+        self._bar = bar = bar_at(steps, self.spec.bpm)
         if self._waiting and not wave_alive:
             self._clear(bar)
         bought: list[Purchase] = []

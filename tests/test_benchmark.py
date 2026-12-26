@@ -3,11 +3,15 @@
 El tiempo no se testea: en la CI sería inestable. Se corre a mano con `tools/benchmark.py`.
 """
 
-from benchmark import LATE, boss_world, endless_world, swarm_world
+from collections.abc import Callable
+
+import pytest
+from benchmark import LATE, arsenal_world, boss_world, endless_world, swarm_world
 from pygame.math import Vector2
 
 from circlebh.balance import BALANCE
 from circlebh.world.danger import NEUTRAL
+from circlebh.world.game import World
 
 
 def test_el_infinito_tiene_el_tope_de_cuerpos_del_mazo() -> None:
@@ -41,3 +45,25 @@ def test_las_balas_le_pegan_al_jefe() -> None:
     for _ in range(300):
         world.update(Vector2())
     assert len(boss.edges) < boss.spec.shape.line_count
+
+
+def test_el_arsenal_llena_el_plano_de_balas() -> None:
+    # Lo encontró el afinado del #113: con cuatro armas y muchas balas, un paso costaba
+    # más que un cuadro, y ningún escenario lo medía.
+    world = arsenal_world()
+    assert len(world.enemies) > 50
+    for _ in range(120):
+        world.update(Vector2())
+    assert len(world.weapons) == 4
+    assert sum(len(weapon.bullets) for weapon in world.weapons) >= 250
+
+
+@pytest.mark.parametrize("escenario", [swarm_world, arsenal_world])
+def test_el_benchmark_no_mide_un_mundo_en_pausa(escenario: Callable[[], World]) -> None:
+    # Lo encontró el afinado del #113: al subir de nivel se abre la mano y el mundo se
+    # detiene, así que un paso no cuesta nada y el promedio sale bajo.
+    world = escenario()
+    for _ in range(600):
+        world.update(Vector2())
+    assert not world.hand
+    assert world.steps == 600

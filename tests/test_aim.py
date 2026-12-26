@@ -4,6 +4,7 @@ catálogo de mejoras, "Apuntar")."""
 import math
 from dataclasses import replace
 
+from arma_de_prueba import POINT
 from hypothesis import given
 from hypothesis import strategies as st
 from pygame.math import Vector2
@@ -13,7 +14,6 @@ from circlebh.world.aim import aim_direction, intercept, ranked_target
 from circlebh.world.enemy import Enemy
 from circlebh.world.terms import offset_at
 
-POINT = BALANCE.weapon
 COORDENADA = st.floats(min_value=-300, max_value=300, allow_nan=False)
 RAPIDEZ = st.floats(min_value=-150, max_value=150, allow_nan=False)
 

@@ -1,11 +1,13 @@
 """Lo que un arma necesita saber del mundo en un paso (spec del catálogo de mejoras)."""
 
 from dataclasses import dataclass
+from functools import cached_property
 
 from pygame.math import Vector2
 
 from circlebh.balance import ChargesSpec
 from circlebh.world.enemy import Enemy
+from circlebh.world.nearby import Nearby
 
 
 @dataclass(frozen=True)
@@ -36,3 +38,10 @@ class WeaponContext:
 
     charges: ChargesSpec
     """La ley de cargas."""
+
+    @cached_property
+    def nearby(self) -> Nearby:
+        """Los enemigos repartidos en celdas, para que cada bala mida solo a los que
+        podría tocar. Se arma una vez por paso. Quitar una línea no mueve el centro de
+        la figura, así que sirve hasta que todas las armas terminan."""
+        return Nearby(self.enemies)

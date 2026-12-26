@@ -455,37 +455,44 @@
         "kind": "nested",
         "layers": [
           {
-            "sides": 40,
+            "sides": 128,
             "scale": 1.0,
-            "holds": 0.45,
+            "holds": 0.4,
             "brood": "triangle",
             "count": 4
           },
           {
-            "sides": 28,
-            "scale": 0.72,
+            "sides": 84,
+            "scale": 0.77,
             "holds": 0.4,
             "brood": "hexagon",
             "count": 6
           },
           {
-            "sides": 16,
-            "scale": 0.46,
+            "sides": 52,
+            "scale": 0.55,
+            "holds": 0.4,
+            "brood": "square",
+            "count": 6
+          },
+          {
+            "sides": 28,
+            "scale": 0.35,
             "holds": 0.3,
             "brood": "triangle",
             "count": 5
           },
           {
-            "sides": 6,
-            "scale": 0.22,
+            "sides": 8,
+            "scale": 0.16,
             "holds": 0.0,
             "brood": "",
             "count": 0
           }
         ]
       },
-      "radius": 150.0,
-      "speed": 70.0,
+      "radius": 180.0,
+      "speed": 200.0,
       "friction": 2.0,
       "spin": 0.25,
       "anchored": false,
@@ -495,50 +502,61 @@
       "mass_per_line": 5.0,
       "patterns": [
         {
-          "kind": "seek",
-          "strength": 140.0
+          "kind": "orbit",
+          "radius": 300.0,
+          "stiffness": 5.0,
+          "tangential": 50.0,
+          "follow": false
         }
       ],
       "threat": 400.0,
       "actions": [
         {
           "kind": "barrage",
-          "speed": 200.0,
+          "speed": 230.0,
           "warning": 0.5,
           "max_distance": 620.0,
           "clearance": 60.0,
           "phases": [
             {
-              "arms": 5,
-              "turn": 0.3,
+              "arms": 17,
+              "turn": 0.13,
               "mirror": false,
-              "hits": 4,
+              "hits": 6,
               "bars": 2.0,
-              "rest": 1.5
+              "rest": 0.5
             },
             {
-              "arms": 6,
+              "arms": 20,
               "turn": 0.22,
               "mirror": false,
-              "hits": 5,
+              "hits": 7,
               "bars": 2.0,
-              "rest": 1.5
+              "rest": 0.5
             },
             {
-              "arms": 5,
-              "turn": 0.16,
+              "arms": 13,
+              "turn": 0.1,
               "mirror": true,
               "hits": 6,
               "bars": 2.0,
-              "rest": 1.0
+              "rest": 0.5
             },
             {
-              "arms": 8,
-              "turn": 0.12,
+              "arms": 22,
+              "turn": 0.2,
+              "mirror": false,
+              "hits": 8,
+              "bars": 2.0,
+              "rest": 0.5
+            },
+            {
+              "arms": 17,
+              "turn": 0.13,
               "mirror": true,
               "hits": 8,
               "bars": 3.0,
-              "rest": 1.0
+              "rest": 0.5
             }
           ]
         }
@@ -593,7 +611,7 @@
         "kind": "build",
         "bars": 24.0,
         "budget_start": 1.0,
-        "budget_end": 2.0,
+        "budget_end": 1.6,
         "burst": 0.0,
         "layers": [
           1,
@@ -628,7 +646,7 @@
         "bars": 8.0,
         "budget_start": 0.0,
         "budget_end": 0.0,
-        "burst": 30.0,
+        "burst": 13.0,
         "layers": [
           3,
           3
@@ -751,7 +769,7 @@
         "bars": 8.0,
         "budget_start": 0.0,
         "budget_end": 0.0,
-        "burst": 50.0,
+        "burst": 24.0,
         "layers": [
           3,
           3
@@ -878,6 +896,10 @@
       "doubling": 16.0,
       "step": 0.25,
       "speed_cap": 1.9
+    },
+    "overtime": {
+      "patience": 16.0,
+      "rise": 4.0
     }
   },
   "merge": {
@@ -903,7 +925,7 @@
       },
       "cadence": {
         "kind": "cooldown",
-        "seconds": 0.6
+        "seconds": 0.35
       },
       "origin": {
         "kind": "player"
@@ -919,7 +941,7 @@
         "axis": "along",
         "coefficients": [
           0.0,
-          300.0
+          450.0
         ]
       }
     ],
@@ -935,7 +957,7 @@
       "lifetime": 2.0
     },
     "payload": {
-      "size": 0.0,
+      "size": 6.0,
       "growth": 0.0,
       "lines": 1
     },
@@ -953,8 +975,8 @@
   "experience": {
     "charge": 3.0,
     "friction": 3.0,
-    "base": 6.0,
-    "exponent": 1.5
+    "base": 1.5,
+    "exponent": 1.1
   },
   "level_up": {
     "freeze_steps": 12,
@@ -1133,7 +1155,8 @@
         "lifetime": 0.0
       },
       "price": {
-        "kind": "none"
+        "kind": "budget",
+        "factor": 0.85
       }
     },
     "aim_farthest": {
@@ -1208,12 +1231,12 @@
         "kind": "set",
         "value": {
           "kind": "centroid",
-          "radius": 200.0
+          "radius": 400.0
         },
         "field": "radius",
         "values": [
-          200.0,
-          300.0
+          400.0,
+          550.0
         ],
         "lifetime": 0.0
       },
@@ -1230,7 +1253,7 @@
         "kind": "set",
         "value": {
           "kind": "motion",
-          "seconds": 0.6,
+          "seconds": 0.5,
           "rate": -0.5
         },
         "field": "",
@@ -1252,7 +1275,7 @@
         "kind": "set",
         "value": {
           "kind": "motion",
-          "seconds": 0.4,
+          "seconds": 0.18,
           "rate": 1.0
         },
         "field": "",
@@ -1274,13 +1297,13 @@
         "kind": "set",
         "value": {
           "kind": "rhythm",
-          "hits": 4
+          "hits": 6
         },
         "field": "hits",
         "values": [
-          4.0,
-          5.0,
-          7.0
+          6.0,
+          7.0,
+          9.0
         ],
         "lifetime": 0.0
       },
@@ -1719,13 +1742,13 @@
         "elements": [
           {
             "kind": "drag",
-            "tau": 0.5
+            "tau": 0.8
           }
         ],
         "field": "tau",
         "values": [
-          0.5,
-          0.8
+          0.8,
+          1.2
         ],
         "lifetime": 3.0
       },

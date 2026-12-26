@@ -40,6 +40,7 @@ from circlebh.balance import (
     SetValue,
     SpinTerm,
     SplitHit,
+    StepAim,
     WeaponSpec,
 )
 from circlebh.pilot import choose_at_random, pilot_intent
@@ -61,6 +62,13 @@ from circlebh.world.terms import offset_at
 from circlebh.world.weapons import ProjectileWeapon
 
 PUNTO = BALANCE.weapon
+assert isinstance(PUNTO.birth.cadence, CooldownCadence)
+ESPERA = PUNTO.birth.cadence.seconds
+"""Los segundos entre disparos del arma del inicio."""
+[_avance] = PUNTO.path
+assert isinstance(_avance, AdvanceTerm)
+RAPIDEZ = _avance.coefficients[1]
+"""La rapidez del punto del inicio, que solo avanza derecho."""
 MANO = LevelUpSpec(freeze_steps=12, hand_size=3, max_weapons=4, rerolls=1, banishes=1)
 GRATIS = NoPrice(kind="none")
 
@@ -184,14 +192,14 @@ def tomar(estado: Loadout, cartas: dict[str, CardSpec], *ofertas: Offer) -> Load
 def test_perilla_multiplica_su_campo() -> None:
     cartas = {"seguido": perilla("birth.cadence.seconds", values=(0.8,))}
     nuevo = apply(Offer("seguido", "a", 0.8), equipo("a"), cartas)
-    assert nuevo.weapons["a"].birth.cadence.seconds == pytest.approx(0.6 * 0.8)
+    assert nuevo.weapons["a"].birth.cadence.seconds == pytest.approx(ESPERA * 0.8)
 
 
 def test_perilla_llega_a_una_lista_de_numeros() -> None:
     # Sobre `coefficients`, la perilla cambia cada número.
     cartas = {"rapido": perilla("path.advance.coefficients", values=(2.0,))}
     nuevo = apply(Offer("rapido", "a", 2.0), equipo("a"), cartas)
-    assert nuevo.weapons["a"].path == (avance("along", 0.0, 600.0),)
+    assert nuevo.weapons["a"].path == (avance("along", 0.0, 2 * RAPIDEZ),)
 
 
 def test_perilla_solo_cambia_su_arma() -> None:
@@ -305,7 +313,7 @@ def test_perilla_cambia_todos_los_de_su_kind() -> None:
         Offer("rapido", "a", 2.0),
     )
     assert set(nuevo.weapons["a"].path) == {
-        avance("along", 0.0, 600.0),
+        avance("along", 0.0, 2 * RAPIDEZ),
         avance("normal", 0.0, 0.0, 80.0),
     }
 
@@ -368,6 +376,38 @@ def test_set_reemplaza_su_numero_por_semilla() -> None:
     cartas = {"cada": poner(CooldownCadence(kind="cooldown", seconds=1.0), "seconds")}
     nuevo = apply(Offer("cada", "a", 0.3), equipo("a"), cartas)
     assert nuevo.weapons["a"].birth.cadence == CooldownCadence("cooldown", 0.3)
+
+
+def test_alargar_el_rastro_pide_tener_rastro() -> None:
+    # Lo encontró el banco de tarjetas del #113: cambiaba un número que nadie usa.
+    cartas = {
+        "cada": perilla("trail.gap", op="set", values=(0.1,)),
+        "largo": perilla("trail.lifetime", values=(1.25,)),
+    }
+    sin_rastro = equipo("a")
+    assert available(sin_rastro, cartas, MANO, set()) == [("cada", "a")]
+    con_rastro = apply(Offer("cada", "a", 0.1), sin_rastro, cartas)
+    assert available(con_rastro, cartas, MANO, set()) == [("largo", "a")]
+
+
+SIN_APUNTAR = {"paso": poner(StepAim(kind="step", angle=2.4))}
+
+
+def test_dejar_de_apuntar_se_ofrece_si_otra_arma_apunta() -> None:
+    estado = equipo("a", "b")
+    assert available(estado, SIN_APUNTAR, MANO, set()) == [("paso", "a"), ("paso", "b")]
+
+
+def test_dejar_de_apuntar_no_se_ofrece_con_una_sola_arma() -> None:
+    # Negativo: lo encontró el piloto en el #113. Con la única arma girando sin mirar a
+    # nadie, el primer drop no terminaba nunca.
+    assert available(equipo("a"), SIN_APUNTAR, MANO, set()) == []
+
+
+def test_dejar_de_apuntar_siempre_deja_un_arma_que_apunta() -> None:
+    # Borde: con dos armas, la segunda ya no se puede cambiar.
+    estado = apply(Offer("paso", "a", 0.0), equipo("a", "b"), SIN_APUNTAR)
+    assert available(estado, SIN_APUNTAR, MANO, set()) == []
 
 
 def test_perilla_set_se_elige_una_vez() -> None:
@@ -766,7 +806,7 @@ def test_elegir_cambia_el_arma() -> None:
     world.hand = (Offer("point_cooldown", "f1", 0.8),)
     world.choose(0)
     [arma] = world.weapons
-    assert arma.spec.birth.cadence.seconds == pytest.approx(0.6 * 0.8)
+    assert arma.spec.birth.cadence.seconds == pytest.approx(ESPERA * 0.8)
 
 
 def test_tomar_sin_mano_cambia_el_arma_y_no_toca_los_niveles() -> None:
@@ -797,7 +837,8 @@ def test_mejorar_f2_no_cambia_f1() -> None:
     world.hand = (Offer("point_cooldown", "f2", 0.8),)
     world.choose(0)
     assert world.arsenal["f1"].spec == BALANCE.weapon
-    assert world.arsenal["f2"].spec.birth.cadence.seconds == pytest.approx(0.6 * 0.8)
+    segunda = world.arsenal["f2"].spec
+    assert segunda.birth.cadence.seconds == pytest.approx(ESPERA * 0.8)
 
 
 def test_elegir_emite_card_chosen_en_el_paso_siguiente() -> None:

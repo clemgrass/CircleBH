@@ -206,6 +206,7 @@ def test_fragmentos_vivos_mantienen_la_oleada() -> None:
         bpm=124.0,
         max_alive=300,
         endless=BALANCE.director.endless,
+        overtime=BALANCE.director.overtime,
         sections=(
             SectionSpec(
                 name="drop",

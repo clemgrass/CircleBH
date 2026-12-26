@@ -30,7 +30,7 @@ from circlebh.measure import (
     save_report,
     save_world,
 )
-from circlebh.pilot import DodgingPilot
+from circlebh.pilot import DodgingPilot, choose_at_random
 from circlebh.world.cards import Offer
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import (
@@ -270,6 +270,8 @@ def seguir(world: World, seconds: float) -> list[tuple[str, tuple[float, ...]]]:
     pilot = DodgingPilot(0.3, random.Random(5))
     seen = []
     for _ in range(round(seconds * 60)):
+        # Con la mano abierta, el mundo no avanza.
+        choose_at_random(world, pilot.chooser)
         world.update(pilot(world))
         where = tuple(world.player.position)
         seen += [(type(event).__name__, where) for event in world.events]

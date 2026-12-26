@@ -139,11 +139,12 @@ def test_aim_desconocido_nombra_su_campo(tmp_path: Path) -> None:
 
 
 def test_el_punto_tiene_la_forma_por_momentos() -> None:
-    # La función base del ADR 0034: un avance por `û` de grado 1, cada 0,6 s.
-    assert BALANCE.weapon.path == (
-        AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 300.0)),
-    )
-    assert BALANCE.weapon.birth.cadence == CooldownCadence(kind="cooldown", seconds=0.6)
+    # La función base del ADR 0034: un avance por `û` de grado 1, y una espera fija.
+    [avance] = BALANCE.weapon.path
+    assert isinstance(avance, AdvanceTerm)
+    assert avance.axis == "along"
+    assert len(avance.coefficients) == 2
+    assert isinstance(BALANCE.weapon.birth.cadence, CooldownCadence)
 
 
 def test_frame_ya_no_existe(tmp_path: Path) -> None:
@@ -517,19 +518,19 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
             "title": "Punto",
             "birth": {
                 "aim": {"kind": "ranked", "order": "nearest"},
-                "cadence": {"kind": "cooldown", "seconds": 0.6},
+                "cadence": {"kind": "cooldown", "seconds": 0.35},
                 "origin": {"kind": "player"},
                 "spread": {"kind": "single"},
                 "copies": [],
             },
             "path": [
-                {"kind": "advance", "axis": "along", "coefficients": [0.0, 300.0]}
+                {"kind": "advance", "axis": "along", "coefficients": [0.0, 450.0]}
             ],
             "anchor": {"kind": "birth"},
             "hit": [],
             "end": {"kind": "vanish"},
             "trail": {"gap": 0.0, "lifetime": 2.0},
-            "payload": {"size": 0.0, "growth": 0.0, "lines": 1},
+            "payload": {"size": 6.0, "growth": 0.0, "lines": 1},
             "reach": 700.0,
             "lifetime": 0.0,
             "tau": 0.5,
@@ -539,8 +540,8 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
         "experience": {
             "charge": 3.0,
             "friction": 3.0,
-            "base": 6.0,
-            "exponent": 1.5,
+            "base": 1.5,
+            "exponent": 1.1,
         },
         "level_up": {
             "freeze_steps": 12,

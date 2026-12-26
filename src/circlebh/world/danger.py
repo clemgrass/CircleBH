@@ -42,10 +42,18 @@ def danger_at(excess: float, base: float, spec: EndlessSpec) -> Danger:
 
     El nivel es `ℓ = log₂(1 + E/B₀)`: cuántas veces se duplicó el excedente, medido en
     lo que gana el primer compás. Como `E` crece de forma exponencial, `ℓ` crece parejo
-    en el tiempo. La cadencia y los lados son `1 + step·ℓ`, sin tope. La rapidez se
-    acerca al suyo sin llegar, `1 + (tope − 1)·(1 − 2^(−step·ℓ))`: así un perseguidor
-    nunca pasa de cierta rapidez, y el infinito igual se pone más difícil siempre.
+    en el tiempo.
     """
-    rise = spec.step * math.log2(1 + excess / base)
+    return danger_of(math.log2(1 + excess / base), spec)
+
+
+def danger_of(level: float, spec: EndlessSpec) -> Danger:
+    """El peligro del nivel `ℓ`, el del infinito y el de una oleada que se alarga.
+
+    La cadencia y los lados son `1 + step·ℓ`, sin tope. La rapidez se acerca al suyo sin
+    llegar, `1 + (tope − 1)·(1 − 2^(−step·ℓ))`: así un perseguidor nunca pasa de cierta
+    rapidez, y el juego igual se pone más difícil siempre.
+    """
+    rise = spec.step * level
     speed = 1 + (spec.speed_cap - 1) * -math.expm1(-rise * math.log(2))
     return Danger(speed, 1 + rise, 1 + rise)

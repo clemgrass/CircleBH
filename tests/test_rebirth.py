@@ -5,6 +5,7 @@ import math
 from dataclasses import replace
 
 import pytest
+from arma_de_prueba import POINT
 from hypothesis import given
 from hypothesis import strategies as st
 from pygame.math import Vector2
@@ -34,10 +35,9 @@ from circlebh.world.bullets import Bullet, GuidedBullet
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
 from circlebh.world.events import Hit
-from circlebh.world.rebirth import Strike, child, on_hit, reflect, refract
+from circlebh.world.rebirth import Strike, child, on_end, on_hit, reflect, refract
 from circlebh.world.weapons import ProjectileWeapon
 
-POINT = BALANCE.weapon
 HEXAGONO = replace(
     BALANCE.enemies["hexagon"], speed=0.0, patterns=(), actions=(), charge_per_line=0.0
 )
@@ -418,6 +418,32 @@ def test_las_hijas_conservan_el_end() -> None:
     hexagono = enemigo(100, 0)
     _, hijas = on_hit(disparada(spec), golpe_en(hexagono), contexto([hexagono]))
     assert all(h.spec.end == spec.end for h in hijas)
+
+
+def con_rastro(spec: WeaponSpec) -> WeaponSpec:
+    return replace(spec, trail=replace(spec.trail, gap=0.1))
+
+
+def test_las_que_nacen_de_a_varias_no_dejan_rastro() -> None:
+    # Con rastro, división y estallido, cada disparo se multiplicaba dos veces y el
+    # plano llegaba a 20 mil puntos (ADR 0040).
+    hexagono = enemigo(100, 0)
+    madre = disparada(con_rastro(con_reacciones(divide())))
+    _, hijas = on_hit(madre, golpe_en(hexagono), contexto([hexagono]))
+    assert len(hijas) == 3
+    assert all(hija.spec.trail.gap == 0 for hija in hijas)
+
+    vencida = disparada(con_rastro(con_final(BurstEnd(kind="burst", count=5))))
+    puntos = on_end(vencida, contexto([]))
+    assert len(puntos) == 5
+    assert all(punto.spec.trail.gap == 0 for punto in puntos)
+
+
+def test_la_que_sigue_de_a_una_conserva_su_rastro() -> None:
+    hexagono = enemigo(100, 0)
+    madre = disparada(con_rastro(con_reacciones(BounceHit(kind="bounce", count=1))))
+    _, [rebotada] = on_hit(madre, golpe_en(hexagono), contexto([hexagono]))
+    assert rebotada.spec.trail.gap == madre.spec.trail.gap > 0
 
 
 def test_hijas_no_pegan_donde_nacieron_al_nacer() -> None:

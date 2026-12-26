@@ -23,6 +23,7 @@ from circlebh.world.charges import pair_force
 from circlebh.world.clock import STEP
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
+from circlebh.world.nearby import SLACK, cells_around
 from circlebh.world.terms import (
     along_advance,
     is_guided,
@@ -92,8 +93,12 @@ class Bullet:
         self._anchor_at_birth = Vector2(origin if anchor is None else anchor)
         self._drift = Vector2()
         """Cuánto se movió su ancla desde que nació. Sin ancla que se mueva, 0."""
-        self._previous_drift = Vector2()
         self._steps = 0
+        self._now: Vector2 | None = None
+        """Su posición en este paso, ya calculada. La miran todos los enemigos y el
+        dibujo, y su fórmula no cambia dentro del paso."""
+        self._before: Vector2 | None = None
+        """Su posición en el paso anterior. Al nacer, no hay."""
 
     @property
     def age(self) -> float:
@@ -107,6 +112,9 @@ class Bullet:
 
     def _at(self, t: float, drift: Vector2) -> Vector2:
         """`p(t) = p₀ + deriva + x(t)·û ± y(t)·n̂`, con `−` en la copia reflejada."""
+        if not self.spec.path:
+            # Un punto del rastro no tiene camino, y son la mayoría cuando hay rastro.
+            return self.origin + drift
         offset = offset_at(self.spec, t)
         side = -1 if self.mirrored else 1
         normal = Vector2(-self.direction.y, self.direction.x)
@@ -116,12 +124,14 @@ class Bullet:
     @property
     def position(self) -> Vector2:
         """Dónde está ahora."""
-        return self._at(self.age, self._drift)
+        if self._now is None:
+            self._now = self._at(self.age, self._drift)
+        return Vector2(self._now)
 
     @property
     def previous(self) -> Vector2:
         """Dónde estaba un paso antes. Al nacer, en `origin`."""
-        return self._at(max(0, self._steps - 1) * STEP, self._previous_drift)
+        return self.position if self._before is None else Vector2(self._before)
 
     @property
     def distance(self) -> float:
@@ -177,8 +187,9 @@ class Bullet:
         """Avanza un paso. Con un ancla que se mueve, `anchor` es dónde está ahora. La
         bala en modo fórmula no necesita el `context`."""
         del context
+        self._before = self.position
+        self._now = None
         self._steps += 1
-        self._previous_drift = self._drift
         if self.orbiting is not None:
             # Con el ancla en el enemigo (P8), lo sigue a él y no al jugador.
             anchor = self.orbiting.position
@@ -306,6 +317,31 @@ class GuidedBullet(Bullet):
         return force.dot(normal) / speed * STEP
 
 
+class TrailPoint(Bullet):
+    """Un punto quieto del rastro (T6). Como no se mueve, las celdas donde lo podrían
+    tocar se calculan una sola vez: con miles de puntos, casi todos están solos."""
+
+    def __init__(self, origin: Vector2, direction: Vector2, spec: WeaponSpec) -> None:
+        super().__init__(origin, direction, spec)
+        payload = spec.payload
+        biggest = payload.size + max(0.0, payload.growth) * spec.lifetime
+        self.cells = cells_around(origin, SLACK * biggest)
+        """Las celdas de `Nearby` que cubre con su radio más grande."""
+
+    @property
+    def remaining(self) -> float:
+        """Solo cuenta su duración: está siempre donde nació. Sin duración, no termina."""
+        lifetime = self.spec.lifetime
+        return max(0.0, 1.0 - self.age / lifetime) if lifetime > 0 else 1.0
+
+    def step(
+        self, anchor: Vector2 | None = None, context: WeaponContext | None = None
+    ) -> None:
+        """Pasa un paso más, en el mismo lugar."""
+        del anchor, context
+        self._steps += 1
+
+
 def trail_point(bullet: Bullet) -> Bullet:
     """Un punto quieto del rastro de `bullet`, donde está ahora (T6): sin camino, sin
     rastro, sin reacciones y con la duración del rastro. Pega cuando una línea le pasa
@@ -320,7 +356,7 @@ def trail_point(bullet: Bullet) -> Bullet:
         trail=replace(spec.trail, gap=0.0),
         lifetime=spec.trail.lifetime,
     )
-    return Bullet(bullet.position, bullet.direction, still)
+    return TrailPoint(bullet.position, bullet.direction, still)
 
 
 def make_bullet(

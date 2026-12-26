@@ -14,23 +14,36 @@ from pygame.math import Vector2
 
 from circlebh.balance import Balance
 from circlebh.seeds import next_seed
+from circlebh.world.aim import ranked_target
 from circlebh.world.clock import STEP
+from circlebh.world.collisions import closest_point_on_segment
+from circlebh.world.enemy import Enemy
 from circlebh.world.game import World
 
 LAP_SECONDS = 4.0
 """Cuánto tarda el piloto de la demo en dar una vuelta completa."""
 
 # P1. Son del piloto, no del juego: no van al balance ni a la configuración.
-REACH = 250.0
-"""Más lejos que esto, un enemigo o una bala no empuja a P1."""
+REACH = 170.0
+"""Más lejos que esto, un enemigo o una bala no empuja a P1. Es la mitad de lo que se ve
+hacia arriba: con 250 jugaba con todos en el borde de la pantalla, donde las armas curvas
+no le pegan a nadie, y los drops no terminaban (ADR 0041)."""
+AIR = REACH / 2
+"""Con el peligro más lejos que esto, P1 tiene aire: huye y rodea a la vez."""
+SIGHT = 600.0
+"""Más lejos que esto, P1 no ve a un enemigo. Es casi lo que se ve hacia los lados."""
 NEAREST = 4.0
 """La distancia mínima en `1/d²`, para que la fuerza no se vaya al infinito."""
 BULLET_WEIGHT = 4.0
 """Cuánto más empuja una bala que un enemigo."""
 ORB_WEIGHT = 1.0
 """Cuánto tira la experiencia, contra lo que empuja un enemigo a la misma distancia."""
+AROUND_WEIGHT = 2.0
+"""Cuánto pesa rodear, contra lo que empuja un enemigo justo en `REACH`."""
 LOOKAHEAD = 0.3
-"""Cuántos segundos adelante mira P1 cada bala."""
+"""Cuántos segundos del camino de un enemigo mira P1. Poco: cambian de rumbo."""
+BULLET_LOOKAHEAD = 1.0
+"""Cuántos segundos del camino de una bala mira P1. Más: van derecho."""
 NOISE_STEPS = 6
 """Cada cuántos pasos se sortea de nuevo el error de P1: 0,1 s."""
 
@@ -98,11 +111,13 @@ class DodgingPilot:
     (ADR 0030).
 
     Cada enemigo lo empuja con `1/d²`, donde `d` es la distancia entre el borde del
-    jugador y el círculo envolvente del enemigo, como las cargas del ADR 0021. Cada bala
-    enemiga empuja `BULLET_WEIGHT` veces más, desde donde va a estar en `LOOKAHEAD`
-    segundos. El punto de experiencia más cercano tira de él con la misma ley, a
-    cualquier distancia: va a buscarlo cuando está más cerca que el peligro. Sin nada
-    de eso, da vueltas como el piloto de la demo.
+    jugador y el círculo envolvente del enemigo, como las cargas del ADR 0021, medida
+    donde su camino pasa más cerca (`_sidestep`, ADR 0041). Cada bala enemiga empuja
+    igual, `BULLET_WEIGHT` veces más, salvo la que no alcanza a llegar en
+    `BULLET_LOOKAHEAD` segundos. El punto de experiencia más cercano tira de él con la
+    misma ley, a cualquier distancia: va a buscarlo cuando está más cerca que el
+    peligro. Sin nada de eso, rodea al enemigo más cercano (`_circle`), y con el peligro
+    a más de `AIR` hace las dos cosas: huye en curva.
 
     La habilidad es el error: la dirección se gira un ángulo normal de desviación
     `sigma`, en radianes, sorteado cada `NOISE_STEPS` pasos con `chooser`, una `Random`
@@ -126,10 +141,17 @@ class DodgingPilot:
         reach = world.player.radius
         push = Vector2()
         for enemy in world.enemies:
-            push += _repel(here, enemy.position, reach + enemy.radius, 1.0)
+            push += _dodge(here, reach, enemy)
         for bullet in world.enemy_bullets:
-            ahead = bullet.position + bullet.velocity * LOOKAHEAD
-            push += _repel(here, ahead, reach, BULLET_WEIGHT)
+            path = bullet.velocity * BULLET_LOOKAHEAD
+            if (here - bullet.position).dot(path) > path.length_squared() > 0:
+                continue  # No alcanza a llegar: huirle sería correr delante sin fin.
+            push += _sidestep(here, bullet.position, path, reach, BULLET_WEIGHT)
+        around = _circle(world)
+        if push and push.length() < 1 / AIR**2:
+            # Antes de sumar la experiencia: si está detrás del que lo sigue, huir y
+            # volver por la misma línea lo dejaría ahí para siempre.
+            push += around * AROUND_WEIGHT / REACH**2
         if world.orbs:
             nearest = min(
                 (orb.position for orb in world.orbs), key=here.distance_squared_to
@@ -137,8 +159,44 @@ class DodgingPilot:
             # Tirar es empujar con peso negativo.
             push += _repel(here, nearest, reach, -ORB_WEIGHT, math.inf)
         if push.length_squared() == 0:
-            return pilot_intent(world.steps)
+            return around
         return push.normalize().rotate_rad(self.error)
+
+
+def _circle(world: World) -> Vector2:
+    """La vuelta antihoraria en torno al enemigo más cercano que se puede apuntar, para
+    buscarle el ángulo a un herido (decisión 18 de la 0.1.0). En su sitio, como el piloto
+    de la demo, los que lo siguen quedarían siempre del mismo lado, y las balas pasarían
+    siempre por el mismo hueco. Sin nadie a menos de `SIGHT`, es la vuelta de la demo."""
+    here = world.player.position
+    target = ranked_target(here, world.enemies, 0)
+    if target is None or here.distance_to(target.position) > SIGHT:
+        return pilot_intent(world.steps)
+    return (here - target.position).rotate(90).normalize()
+
+
+def _dodge(here: Vector2, radius: float, enemy: Enemy) -> Vector2:
+    """El empuje de `enemy` sobre un jugador de radio `radius` en `here`: desde su
+    camino (`_sidestep`) o, si el jugador cabe dentro de la figura, como en la gran
+    estrella, desde cada una de sus líneas."""
+    if here.distance_to(enemy.position) < enemy.radius:
+        points = [closest_point_on_segment(here, a, b) for a, b in enemy.lines()]
+        if points and min(map(here.distance_to, points)) > radius:
+            return sum((_repel(here, p, radius, 1.0) for p in points), Vector2())
+    path = enemy.velocity * LOOKAHEAD
+    return _sidestep(here, enemy.position, path, radius + enemy.radius, 1.0)
+
+
+def _sidestep(
+    here: Vector2, start: Vector2, path: Vector2, contact: float, weight: float
+) -> Vector2:
+    """El empuje de algo que va a recorrer `path` desde `start`: el de `_repel`, desde
+    el punto de ese camino que pasa más cerca. Así se sale de la línea y no corre
+    delante de lo que lo sigue. Si pasa justo por el centro, se corre a la izquierda."""
+    nearest = closest_point_on_segment(here, start, start + path)
+    if nearest == here and path:
+        return path.rotate(90).normalize() * weight / NEAREST**2
+    return _repel(here, nearest, contact, weight)
 
 
 def _repel(

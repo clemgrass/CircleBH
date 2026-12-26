@@ -170,7 +170,7 @@ Sigue el JSON del ADR 0034, con tres ajustes *(propuesta)*:
 - **V8, el rizo:** una tarjeta `add` que suma tres elementos: un armónico por `along` `(R, k, π)`, uno por `normal` `(R, k, −π/2)` y un `advance` por `normal` `[R]`. Juntos dan `R·(−sin kt, 1 − cos kt)`, que parte en 0. Por eso `add` lleva una lista de elementos y no uno solo *(propuesta; el ADR dice "un elemento")*.
 - **V9, la curva:** un `advance` por `normal` con `[0, 0, c]`.
 - **V12, crece:** el radio es `size + growth·t`. Con radio mayor que 0, la bala choca como un círculo que barre: pega en la primera línea a menos del radio de su tramo, medido en el marco del enemigo como `hit_by`. Es una función nueva de `world/`, que con radio 0 da lo mismo que `hit_by`.
-- **T6, el rastro:** cada `gap` segundos, la bala deja un punto quieto que dura `trail.lifetime`. El punto es otra bala del arma, quieta, sin rastro ni reacciones (`hit: []`), que pega cuando una línea pasa sobre ella (`hit_by` ya mide el tramo relativo). Los puntos del rastro no dejan rastro.
+- **T6, el rastro:** cada `gap` segundos, la bala deja un punto quieto que dura `trail.lifetime`. El punto es otra bala del arma, quieta, sin rastro ni reacciones (`hit: []`), que pega cuando una línea pasa sobre ella (`hit_by` ya mide el tramo relativo). Los puntos del rastro no dejan rastro. Desde la 1.0.0, las hijas que nacen de a varias (`split` y `burst`) tampoco (ADR 0040).
 
 ### Pega: renacer
 

@@ -354,7 +354,8 @@ def test_world_anota_el_aviso() -> None:
 
 
 def test_la_embestida_mata_al_jugador_quieto() -> None:
-    world = World(SIN_APARICIONES, random.Random(1))
+    # Sin arma: si no, lo mataría antes de que embista.
+    world = World(SIN_APARICIONES, random.Random(1), armed=False)
     world.enemies = [triangulo(Vector2(200, 0), lead_chance=0.0)]
     for _ in range(pasos(CHARGE.telegraph + CHARGE.duration)):
         world.update(Vector2())
