@@ -6,6 +6,7 @@ contraria de la de `i` sobre `j`, así que la cantidad de movimiento se conserva
 """
 
 import math
+from functools import lru_cache
 
 from pygame.math import Vector2
 
@@ -45,7 +46,7 @@ def pair_force(
             spec.k
             * qi
             * qj
-            * (_softened(r, spec.softening) - _softened(spec.cutoff, spec.softening))
+            * (_softened(r, spec.softening) - _at_cutoff(spec.cutoff, spec.softening))
         )
     reach = spec.core_reach * contact
     if r < reach:
@@ -71,3 +72,10 @@ def player_force(
 def _softened(r: float, epsilon: float) -> float:
     """`r / (r² + ε²)^{3/2}`: el `1/r²` de Coulomb, suavizado cerca de 0."""
     return r / math.pow(r * r + epsilon * epsilon, 1.5)
+
+
+@lru_cache(maxsize=8)
+def _at_cutoff(cutoff: float, epsilon: float) -> float:
+    """El valor que se resta para llegar a 0 en el corte. Es el mismo en todos los pares
+    de una partida, y un enjambre calcula miles por paso (#84)."""
+    return _softened(cutoff, epsilon)

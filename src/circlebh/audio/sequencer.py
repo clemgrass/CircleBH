@@ -14,12 +14,16 @@ por el sidechain, que la agacha después de cada bombo. Las dos capas tienen su 
 import math
 from array import array
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from circlebh.audio import sounds
 from circlebh.audio.harmony import (
     A1,
     A3,
+    BARS_PER_CHORD,
+    CHORDS,
     Chord,
     Variation,
     chord_at,
@@ -46,9 +50,19 @@ from circlebh.audio.voices import (
 from circlebh.balance import BALANCE
 from circlebh.world.clock import STEP
 from circlebh.world.director import PHRASE_BARS
-from circlebh.world.events import Death, Event, Hit, Shot
+from circlebh.world.events import (
+    Death,
+    Event,
+    Hit,
+    LayerBroken,
+    RingBroken,
+    Shot,
+)
 from circlebh.world.game import World
 from circlebh.world.weapons import Weapon
+
+BREAKS = (LayerBroken, RingBroken)
+"""Lo que suena como una ruptura: una capa del jefe y un anillo del jugador."""
 
 SAMPLES_PER_STEP = round(RATE * STEP)
 """Muestras que dura un paso: 735. Es lo que se mezcla en cada paso."""
@@ -56,6 +70,9 @@ HISTORY = 4096
 """Cuántas decisiones se guardan: unos 8 minutos a 124 BPM."""
 PEAK = 29000
 """El valor de 16 bits que corresponde a 1 después de la saturación."""
+CONTROL = 16
+"""Cada cuántas muestras se recalculan los filtros y el sidechain: 0,36 ms. Cambian
+lento, y recalcularlos en cada muestra era un tercio del costo de la música (#42)."""
 DETUNE = (0.996, 1.004, 1.0, 0.997, 1.003)
 """El desafinado de cada voz del pad: lo que lo hace sonar ancho."""
 DUCK_DEPTH = 0.7
@@ -84,6 +101,8 @@ class Decision:
     rims: int
     """Cuántos golpes de bala sonaron."""
     death: bool
+    broken: bool
+    """Si se rompió una capa del jefe o un anillo del jugador."""
     silent: bool
     """Si la base calló: el último pulso de una subida (ADR 0026)."""
 
@@ -182,12 +201,15 @@ class Sequencer:
         self._delay_l = [0.0] * (3 * round(self.grid.samples))  # corchea con puntillo
         self._delay_r = [0.0] * len(self._delay_l)
         self._delay_pos = 0
+        self._planned: deque[Callable[[], object]] = deque()
+        """Los sonidos que la partida va a necesitar, por calcular de a uno por paso."""
         self._warm_up()
+        self._plan_chords(self._variation)
 
     def _warm_up(self) -> None:
         """Genera la batería ahora: la primera vez, un sonido cuesta hasta 70 ms, y a
-        mitad de partida se notaría como un tirón. Las notas, que dependen de la forma de
-        cada enemigo, se generan al sonar por primera vez."""
+        mitad de partida se notaría como un tirón. Los acordes y las notas de los
+        enemigos, que dependen de la partida, se preparan de a uno (`_prepare`)."""
         sounds.kick()
         sounds.closed_hat()
         sounds.open_hat()
@@ -203,6 +225,7 @@ class Sequencer:
         inicial completo (sus dos compases) y con el impacto del reinicio, como una
         transición de DJ. El tempo no cambia."""
         self._next_variation = variation_for(seed)
+        self._plan_chords(self._next_variation)
 
     def step(self, world: World) -> None:
         """Avanza un paso de la escena, con `world` como quedó después de su `update`."""
@@ -246,6 +269,7 @@ class Sequencer:
             self._world_steps = world.steps
         self._snapshot = _snapshot(world)
         self._steps += 1
+        self._prepare()
 
     # --- Decidir una semicorchea ---
 
@@ -279,7 +303,7 @@ class Sequencer:
         for note in notes:
             sample = sounds.poly_note(note.shape, note.edges, hz(note.semitones, A3))
             self._add(swung, sample, note.gain, game=True, send=0.35)
-        rims, death = self._add_accents(g, start, swung, voicing)
+        rims, death, broken = self._add_accents(g, start, swung, voicing)
 
         bass_on = (
             not silent
@@ -298,6 +322,7 @@ class Sequencer:
                 weapon_hits,
                 rims,
                 death,
+                broken,
                 silent,
             )
         )
@@ -405,20 +430,60 @@ class Sequencer:
 
     def _add_accents(
         self, g: int, start: int, swung: int, voicing: tuple[int, ...]
-    ) -> tuple[int, bool]:
-        """Un rim por cada golpe de bala, y un acorde corto si murió alguien.
+    ) -> tuple[int, bool, bool]:
+        """Un rim por cada golpe de bala, un acorde corto si murió alguien y un impacto
+        si se rompió una capa del jefe o un anillo del jugador.
 
-        Una muerte cae en la corchea: en una semicorchea impar, espera a la siguiente.
+        La muerte y la ruptura caen en la corchea: en una semicorchea impar, esperan a la
+        siguiente.
         """
         rims = sum(isinstance(e, Hit) for e in self._pending)
-        for _ in range(rims):
-            self._add(swung, sounds.rim(), 0.25, game=True, ducked=False, send=0.2)
-        deaths = [e for e in self._pending if isinstance(e, Death)]
-        death = bool(deaths) and g % 2 == 0
+        if rims:
+            # Todos caen juntos: es el mismo sonido, más fuerte.
+            self._add(
+                swung, sounds.rim(), 0.25 * rims, game=True, ducked=False, send=0.2
+            )
+        accents = [e for e in self._pending if isinstance(e, (Death, *BREAKS))]
+        if g % 2 == 1:
+            self._pending = [*accents]
+            return rims, False, False
+        self._pending = []
+        death = any(isinstance(e, Death) for e in accents)
+        broken = any(isinstance(e, BREAKS) for e in accents)
         if death:
             self._add(start, sounds.stab(voicing), 0.45, game=True, send=0.4)
-        self._pending = [*deaths] if deaths and not death else []
-        return rims, death
+        if broken:
+            self._add(start, sounds.impact(), 0.6, game=True, ducked=False, send=0.3)
+        return rims, death, broken
+
+    # --- Preparar lo que viene ---
+
+    def _plan_chords(self, variation: Variation) -> None:
+        """Encola los sonidos de los acordes de `variation`: las notas de cada acorde
+        corto, el acorde y las dos notas del arma."""
+        for bar in range(0, len(CHORDS) * BARS_PER_CHORD, BARS_PER_CHORD):
+            _, voicing = chord_at(bar, variation)
+            self._planned += [partial(sounds.stab_note, n) for n in voicing]
+            self._planned.append(partial(sounds.stab, voicing))
+            blips = {hz(weapon_note(s, voicing), A3) for s in range(SIXTEENTHS)}
+            self._planned += [partial(sounds.blip, freq) for freq in sorted(blips)]
+
+    def _prepare(self) -> None:
+        """Deja listo, a lo más, un sonido de los que vienen (#67).
+
+        Un sonido se calcula la primera vez que se pide. Si varios caen en el mismo
+        paso, ese paso no cabe en su cuadro y la música se corta. Primero van las notas
+        de los enemigos en la semicorchea que sigue; después, los acordes de la partida.
+        """
+        bar, s = divmod(self._g + 1, SIXTEENTHS)
+        _, voicing = chord_at(bar - self._first_bar, self._variation)
+        for note in enemy_notes(self._snapshot.views, s, voicing):
+            before = sounds.poly_note.cache_info().misses
+            sounds.poly_note(note.shape, note.edges, hz(note.semitones, A3))
+            if sounds.poly_note.cache_info().misses > before:
+                return
+        if self._planned:
+            self._planned.popleft()()
 
     def _open_block(
         self,
@@ -469,11 +534,14 @@ class Sequencer:
         send = [0.0] * size
         for voice in self._voices:
             lo, hi = max(offset, voice.start), min(offset + size, voice.end)
+            if lo >= hi or voice.gain == 0:
+                continue
             bus = music if voice.ducked else drums
-            for j in range(lo, hi):
-                x = voice.samples[j - voice.start] * voice.gain
-                bus[j - offset] += x
-                send[j - offset] += x * voice.send
+            gain, to_delay = voice.gain, voice.gain * voice.send
+            chunk = voice.samples[lo - voice.start : hi - voice.start]
+            for k, x in enumerate(chunk, lo - offset):
+                bus[k] += x * gain
+                send[k] += x * to_delay
         self._synthesize(block, a, drums, music, send)
         block.pos = b
 
@@ -506,39 +574,39 @@ class Sequencer:
             self._delay_pos,
             len(self._delay_l),
         )
-        out = block.out
-        sample = block.start + a
-        for i in range(len(drums)):
-            lfo += 0.25 / RATE
+        write = block.out.append
+        if block.bass_on and a == 0:
+            bass_env = 1.0
+        bass_step = block.bass_step
+        n = len(drums)
+        for first in range(0, n, CONTROL):
+            # Lo que cambia lento: el corte de los filtros y el sidechain.
+            lfo += 0.25 * CONTROL / RATE
             fc = min(5500.0, cutoff * (1 + 0.25 * sin(tau * lfo)))
             f = 2 * sin(pi * fc / RATE)
-            saw = 0.0
-            for v in voices:
-                phases[v] = (phases[v] + pad_steps[v]) % 1.0
-                saw += 2 * phases[v] - 1
-            bp_p += f * (saw - lp_p - PAD_Q * bp_p)
-            lp_p += f * bp_p
-            if block.bass_on and a + i == 0:
-                bass_env = 1.0
-            bass_env *= 0.99988
-            bass_phase = (bass_phase + block.bass_step) % 1.0
             fb = 2 * sin(pi * min(1800.0, 120 + cutoff * 0.4 + 900 * bass_env) / RATE)
-            bp_b += fb * ((2 * bass_phase - 1) * bass_env - lp_b - BASS_Q * bp_b)
-            lp_b += fb * bp_b
             duck = 1.0
             if ducking:
-                duck -= (
-                    DUCK_DEPTH
-                    * max(0.0, 1.0 - (sample - self._kick_at) / duck_samples) ** 2
-                )
-            m = (lp_p * pad_gain + lp_b * bass_gain + music[i]) * duck
-            out_l, out_r = dl[pos], dr[pos]
-            dl[pos] = send[i] + out_r * DELAY_FEEDBACK
-            dr[pos] = out_l * DELAY_FEEDBACK
-            pos = (pos + 1) % dlen
-            out.append(int(tanh(drums[i] + m + out_l * 0.5 * duck) * PEAK))
-            out.append(int(tanh(drums[i] + m + out_r * 0.5 * duck) * PEAK))
-            sample += 1
+                since_kick = block.start + a + first - self._kick_at
+                duck -= DUCK_DEPTH * max(0.0, 1.0 - since_kick / duck_samples) ** 2
+            for i in range(first, min(first + CONTROL, n)):
+                saw = 0.0
+                for v in voices:
+                    phase = phases[v] = (phases[v] + pad_steps[v]) % 1.0
+                    saw += 2 * phase - 1
+                bp_p += f * (saw - lp_p - PAD_Q * bp_p)
+                lp_p += f * bp_p
+                bass_env *= 0.99988
+                bass_phase = (bass_phase + bass_step) % 1.0
+                bp_b += fb * ((2 * bass_phase - 1) * bass_env - lp_b - BASS_Q * bp_b)
+                lp_b += fb * bp_b
+                m = (lp_p * pad_gain + lp_b * bass_gain + music[i]) * duck + drums[i]
+                out_l, out_r = dl[pos], dr[pos]
+                dl[pos] = send[i] + out_r * DELAY_FEEDBACK
+                dr[pos] = out_l * DELAY_FEEDBACK
+                pos = (pos + 1) % dlen
+                write(int(tanh(m + out_l * 0.5 * duck) * PEAK))
+                write(int(tanh(m + out_r * 0.5 * duck) * PEAK))
         self._pad_filter = [lp_p, bp_p]
         self._bass_filter = [lp_b, bp_b]
         self._bass_phase, self._bass_env, self._lfo = bass_phase, bass_env, lfo

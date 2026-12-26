@@ -39,3 +39,22 @@ def center_of_mass(lines: Sequence[tuple[Vector2, Vector2]]) -> Vector2:
 def to_world(local: Vector2, position: Vector2, angle: float) -> Vector2:
     """El punto `local` del enemigo, en el plano: `c + R(θ)·q`."""
     return position + rotate(local, angle)
+
+
+def lines_to_world(
+    lines: Sequence[tuple[Vector2, Vector2]], position: Vector2, angle: float
+) -> list[tuple[Vector2, Vector2]]:
+    """`to_world` de los dos extremos de cada línea, con un solo seno y coseno para
+    todas. Lo piden el dibujo y los choques, varias veces por enemigo y por cuadro
+    (#42)."""
+    cos, sin = math.cos(angle), math.sin(angle)
+    cx, cy = position
+    moved = []
+    for (ax, ay), (bx, by) in lines:
+        moved.append(
+            (
+                Vector2(cx + (ax * cos - ay * sin), cy + (ax * sin + ay * cos)),
+                Vector2(cx + (bx * cos - by * sin), cy + (bx * sin + by * cos)),
+            )
+        )
+    return moved

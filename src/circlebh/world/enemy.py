@@ -24,7 +24,7 @@ from circlebh.world.danger import NEUTRAL, Danger
 from circlebh.world.figures import is_regular, local_lines
 from circlebh.world.patterns import Context, make_pattern
 from circlebh.world.polygon import ENVELOPE_SLACK, edge_sectors, first_crossing
-from circlebh.world.rigid import center_of_mass, rotate, to_local, to_world
+from circlebh.world.rigid import center_of_mass, lines_to_world, rotate, to_local
 
 
 def check_masses(enemies: Mapping[str, EnemySpec]) -> None:
@@ -219,13 +219,14 @@ class Enemy:
 
     def lines(self) -> list[tuple[Vector2, Vector2]]:
         """Las líneas que le quedan, en coordenadas del plano, giradas en `angle`."""
-        return [
-            (
-                to_world(a, self.position, self.angle),
-                to_world(b, self.position, self.angle),
-            )
-            for a, b in self._local_lines()
-        ]
+        return self.lines_at(self.position, self.angle)
+
+    def lines_at(
+        self, position: Vector2, angle: float
+    ) -> list[tuple[Vector2, Vector2]]:
+        """Las líneas que le quedan, si estuviera en otra pose. La usa el dibujo, que
+        muestra un punto entre los dos últimos pasos (ADR 0038)."""
+        return lines_to_world(self._local_lines(), position, angle)
 
     def touches(self, center: Vector2, radius: float) -> bool:
         """Si alguna de sus líneas toca al círculo de `center` y `radius`.

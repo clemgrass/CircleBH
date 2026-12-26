@@ -141,15 +141,21 @@ def _saw_pluck(freq: float, seconds: float, decay: float) -> list[float]:
 
 
 @lru_cache(maxsize=64)
+def stab_note(semitones: int) -> Samples:
+    """Una nota del acorde corto, ya filtrada, una octava sobre el voicing del pad."""
+    note = _saw_pluck(hz(semitones + 12, A3), 0.3, 0.09)
+    return _samples(lowpass(lowpass(note, 2200), 2200))
+
+
+@lru_cache(maxsize=64)
 def stab(voicing: tuple[int, ...]) -> Samples:
-    """Un acorde corto de house, una octava sobre el voicing del pad."""
-    n = int(0.3 * RATE)
-    out = [0.0] * n
-    for semitones in voicing:
-        note = _saw_pluck(hz(semitones + 12, A3), 0.3, 0.09)
-        for i in range(n):
-            out[i] += note[i] / len(voicing)
-    return _samples(lowpass(lowpass(out, 2200), 2200))
+    """Un acorde corto de house: el promedio de sus notas. El filtro es lineal, así que
+    da lo mismo filtrar antes o después de sumar, y sumar cuesta diez veces menos que
+    sintetizar el acorde entero (#67)."""
+    if not voicing:
+        raise ValueError("un acorde sin notas no suena")
+    notes = zip(*(stab_note(semitones) for semitones in voicing), strict=True)
+    return _samples([sum(column) / len(voicing) for column in notes])
 
 
 @lru_cache(maxsize=64)
@@ -173,7 +179,8 @@ def shape_table(shape: Shape, edges: tuple[int, ...]) -> Samples:
     for i, k in enumerate(edges):
         a, b = lines[k]
         start, end = round(i * per_edge), round((i + 1) * per_edge)
-        xs.extend(a.lerp(b, (j - start) / (end - start)).x for j in range(start, end))
+        slope = (b.x - a.x) / (end - start)
+        xs += [a.x + slope * j for j in range(end - start)]
     mean = sum(xs) / len(xs)
     peak = max(abs(v - mean) for v in xs) or 1.0
     return _samples([(v - mean) / peak for v in xs])
@@ -184,9 +191,16 @@ def poly_note(shape: Shape, edges: tuple[int, ...], freq: float) -> Samples:
     """La nota de un loop de enemigo: la forma que le queda es el timbre."""
     table = shape_table(shape, edges)
     step = freq * TABLE / RATE
-    out, phase = [], 0.0
-    for i in range(int(0.22 * RATE)):
-        envelope = min(1.0, i / 60) * math.exp(-i / RATE / 0.07)
-        out.append(table[int(phase) % TABLE] * envelope)
-        phase += step
+    out = [
+        table[int(i * step) % TABLE] * envelope
+        for i, envelope in enumerate(_note_envelope())
+    ]
     return _samples(lowpass(out, 5000))
+
+
+@cache
+def _note_envelope() -> Samples:
+    """La subida corta y la caída de una nota: las mismas en todas."""
+    return _samples(
+        [min(1.0, i / 60) * math.exp(-i / RATE / 0.07) for i in range(int(0.22 * RATE))]
+    )

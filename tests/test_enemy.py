@@ -47,7 +47,7 @@ def contexto() -> Context:
         player_velocity=Vector2(),
         player_charge=0.0,
         charges=BALANCE.charges,
-        neighbors=[],
+        neighbor_force=Vector2(),
     )
 
 
