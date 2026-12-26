@@ -488,6 +488,8 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
                 ],
                 "split_into": "",
             },
+            # El jefe es largo; basta con que salga entero y en su lugar.
+            "boss": dump(BALANCE.enemies["boss"]),
         },
         "spawning": {
             "distance": 800.0,
@@ -653,6 +655,8 @@ def test_el_giro_cabe_en_la_cota_del_golpe(nombre: str) -> None:
     sorted(n for n, spec in BALANCE.enemies.items() if not spec.phantom),
 )
 def test_el_nucleo_alcanza_antes_del_corte(nombre: str) -> None:
-    # La grilla busca vecinos hasta `cutoff`: si el núcleo alcanzara más lejos, no lo vería.
-    radius = BALANCE.enemies[nombre].radius
-    assert BALANCE.charges.core_reach * 2 * radius < BALANCE.charges.cutoff
+    # La grilla busca vecinos hasta `cutoff`. Uno con un núcleo más largo se revisa contra
+    # todos (`step_swarm`), así que tiene que venir solo: muchos harían lento el paso.
+    spec = BALANCE.enemies[nombre]
+    reach = BALANCE.charges.core_reach * 2 * spec.radius
+    assert reach < BALANCE.charges.cutoff or spec.solitary

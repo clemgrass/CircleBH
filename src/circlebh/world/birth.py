@@ -33,7 +33,7 @@ from circlebh.world.aim import aim_direction, ranked_target, targetable
 from circlebh.world.clock import STEP
 from circlebh.world.context import WeaponContext
 from circlebh.world.enemy import Enemy
-from circlebh.world.euclid import SIXTEENTHS, euclid
+from circlebh.world.euclid import strikes
 
 
 @dataclass
@@ -66,11 +66,7 @@ def fires_now(
             share = context.player_velocity.length() / context.player_speed
             return steps_since_last >= _steps(seconds * (1 + rate * share))
         case RhythmCadence(hits=hits):
-            sixteenth = context.bar_seconds / SIXTEENTHS
-            now = math.floor(context.steps * STEP / sixteenth)
-            before = math.floor((context.steps - 1) * STEP / sixteenth)
-            pattern = euclid(min(hits, SIXTEENTHS), SIXTEENTHS)
-            return now != before and pattern[now % SIXTEENTHS]
+            return strikes(hits, context.steps, context.bar_seconds)
 
 
 def _steps(seconds: float) -> int:

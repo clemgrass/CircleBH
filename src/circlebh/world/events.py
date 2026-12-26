@@ -42,6 +42,16 @@ class Death:
 
 
 @dataclass(frozen=True)
+class LayerBroken:
+    """La capa `layer` de `enemy`, un jefe, ya no se sostuvo y se quebró. `lines` son las
+    líneas que cayeron juntas, en el plano (ADR 0036)."""
+
+    enemy: Enemy
+    layer: int
+    lines: tuple[tuple[Vector2, Vector2], ...]
+
+
+@dataclass(frozen=True)
 class Telegraph:
     """`enemy` empezó a avisar un ataque en este paso: después del aviso, ataca."""
 
@@ -128,6 +138,7 @@ type Event = (
     Shot
     | Hit
     | Death
+    | LayerBroken
     | Telegraph
     | Regrow
     | Donate

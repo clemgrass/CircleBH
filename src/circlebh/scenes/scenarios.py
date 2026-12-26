@@ -265,6 +265,36 @@ SCENARIOS: dict[str, Scenario] = {
             armed=False,
         ),
         Scenario(
+            "anillos",
+            "El jugador quieto, sin armas, con tres anillos y la tarjeta del reventón, y"
+            " un anillo de hexágonos que llega: cada golpe rompe el anillo de afuera, que"
+            " crece y se los lleva, y el jugador parpadea mientras nada lo toca.",
+            pilot=False,
+            crowd=12,
+            crowd_spacing=150.0,
+            armed=False,
+            cards=(
+                ("ring", "", 1.0),
+                ("ring", "", 1.0),
+                ("ring", "", 1.0),
+                ("ring_burst", "", 1.0),
+            ),
+        ),
+        Scenario(
+            "jefe",
+            "El piloto se mueve, sin morir y con un arma mejorada, y la partida parte en"
+            " el jefe: avisa en sus bocas, dispara al ritmo, y cada capa que pierde sus"
+            " líneas se quiebra, suelta su cría y cambia su ataque (ADR 0036).",
+            pilot=True,
+            lethal=False,
+            section="jefe",
+            cards=(
+                ("spread_rotated", "f1", 3.0),
+                ("point_cooldown", "f1", 0.6),
+                ("pierce", "f1", 1.0),
+            ),
+        ),
+        Scenario(
             "infinito",
             "El piloto se mueve, armado, y la partida parte en el modo infinito: el"
             " presupuesto crece hasta llenar el tope de cuerpos, y después sube el"

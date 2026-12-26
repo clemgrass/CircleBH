@@ -449,6 +449,101 @@
         }
       ],
       "split_into": ""
+    },
+    "boss": {
+      "shape": {
+        "kind": "nested",
+        "layers": [
+          {
+            "sides": 40,
+            "scale": 1.0,
+            "holds": 0.45,
+            "brood": "triangle",
+            "count": 4
+          },
+          {
+            "sides": 28,
+            "scale": 0.72,
+            "holds": 0.4,
+            "brood": "hexagon",
+            "count": 6
+          },
+          {
+            "sides": 16,
+            "scale": 0.46,
+            "holds": 0.3,
+            "brood": "triangle",
+            "count": 5
+          },
+          {
+            "sides": 6,
+            "scale": 0.22,
+            "holds": 0.0,
+            "brood": "",
+            "count": 0
+          }
+        ]
+      },
+      "radius": 150.0,
+      "speed": 70.0,
+      "friction": 2.0,
+      "spin": 0.25,
+      "anchored": false,
+      "phantom": false,
+      "solitary": true,
+      "charge_per_line": 0.1,
+      "mass_per_line": 5.0,
+      "patterns": [
+        {
+          "kind": "seek",
+          "strength": 140.0
+        }
+      ],
+      "threat": 400.0,
+      "actions": [
+        {
+          "kind": "barrage",
+          "speed": 200.0,
+          "warning": 0.5,
+          "max_distance": 620.0,
+          "clearance": 60.0,
+          "phases": [
+            {
+              "arms": 5,
+              "turn": 0.3,
+              "mirror": false,
+              "hits": 4,
+              "bars": 2.0,
+              "rest": 1.5
+            },
+            {
+              "arms": 6,
+              "turn": 0.22,
+              "mirror": false,
+              "hits": 5,
+              "bars": 2.0,
+              "rest": 1.5
+            },
+            {
+              "arms": 5,
+              "turn": 0.16,
+              "mirror": true,
+              "hits": 6,
+              "bars": 2.0,
+              "rest": 1.0
+            },
+            {
+              "arms": 8,
+              "turn": 0.12,
+              "mirror": true,
+              "hits": 8,
+              "bars": 3.0,
+              "rest": 1.0
+            }
+          ]
+        }
+      ],
+      "split_into": ""
     }
   },
   "spawning": {
@@ -699,6 +794,27 @@
           "ring",
           "line",
           "cluster"
+        ]
+      },
+      {
+        "name": "jefe",
+        "kind": "wave",
+        "bars": 8.0,
+        "budget_start": 0.0,
+        "budget_end": 0.0,
+        "burst": 400.0,
+        "layers": [
+          3,
+          3
+        ],
+        "deck": [
+          {
+            "enemy": "boss",
+            "weight": 1.0
+          }
+        ],
+        "formations": [
+          "single"
         ]
       },
       {

@@ -6,8 +6,15 @@ from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import Balance, BudgetPrice, PriceSpec, RegenerateSpec
+from circlebh.balance import (
+    Balance,
+    BudgetPrice,
+    NestedShape,
+    PriceSpec,
+    RegenerateSpec,
+)
 from circlebh.world.actions import Deliver, check_actions, step_actions, steps_of
+from circlebh.world.boss import brood, crumble
 from circlebh.world.burst import Burst
 from circlebh.world.cards import (
     Loadout,
@@ -197,6 +204,11 @@ class World:
         return self.director.danger * self.prices.danger(bar)
 
     @property
+    def bar_seconds(self) -> float:
+        """Cuánto dura un compás, en segundos."""
+        return 4 * 60 / self.balance.director.bpm
+
+    @property
     def elapsed(self) -> float:
         """Segundos de partida: los pasos dados por `STEP`, sin sumar error en cada paso."""
         return self._steps * STEP
@@ -263,6 +275,7 @@ class World:
             self.enemy_bullets,
             bullet,
             self._steps,
+            self.bar_seconds,
         )
         self.separations += step_swarm(
             self.enemies,
@@ -281,7 +294,7 @@ class World:
             player_speed=self.player.spec.speed,
             enemies=self.enemies,
             steps=self._steps,
-            bar_seconds=4 * 60 / self.balance.director.bpm,
+            bar_seconds=self.bar_seconds,
             charges=self.balance.charges,
         )
         for weapon in self.weapons:
@@ -290,6 +303,8 @@ class World:
             if isinstance(event, Donate):
                 self._release(event)
         self._absorb()
+        for enemy in [enemy for enemy in self.enemies if enemy.standing]:
+            self._crumble(enemy)
         dead = [enemy for enemy in self.enemies if not enemy.alive]
         self.events += [Death(enemy) for enemy in dead]
         self.enemies = [enemy for enemy in self.enemies if enemy.alive]
@@ -476,6 +491,31 @@ class World:
                 action.patient, action.donor = event.patient, event.enemy
         self.enemies.append(stray)
         self.events.append(Spawn(stray))
+
+    def _crumble(self, boss: Enemy) -> None:
+        """Quiebra las capas del jefe que ya no se sostienen (ADR 0036). Las líneas que
+        caen quedan apagándose, y sale la cría de cada capa, que es parte de su oleada:
+        nace en este paso, sin pasar por la cola."""
+        shape = boss.spec.shape
+        assert isinstance(shape, NestedShape)
+        for event in crumble(boss):
+            self.events.append(event)
+            self.ghosts += [(line, self._steps) for line in event.lines]
+            layer = shape.layers[event.layer]
+            if not layer.brood:
+                continue
+            children = brood(
+                boss,
+                self.balance.enemies[layer.brood],
+                layer.count,
+                self.player.position,
+                self.player.radius,
+                self.balance.charges.core_reach,
+            )
+            for child in children:
+                child.wave = boss.wave
+            self.enemies += children
+            self.events += [Spawn(child) for child in children]
 
     def _split(self, enemy: Enemy) -> None:
         """Si `enemy` se parte al morir, suma sus fragmentos. Nacen en este paso, sin

@@ -7,11 +7,11 @@ muere. Chocan por sus líneas, y el círculo envolvente es el primer descarte (A
 """
 
 import bisect
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from pygame.math import Vector2
 
-from circlebh.balance import CircleShape, EnemySpec, SegmentShape
+from circlebh.balance import CircleShape, EnemySpec, NestedShape, SegmentShape
 from circlebh.world.actions import make_action
 from circlebh.world.clock import STEP
 from circlebh.world.collisions import (
@@ -77,6 +77,9 @@ class Enemy:
         """Su conducta: instancias propias de los patrones de su tipo (ADR 0021)."""
         self.actions = [make_action(action) for action in spec.actions]
         """Sus acciones, con su propio estado: lo que hace y no es una fuerza."""
+        layers = spec.shape.layers if isinstance(spec.shape, NestedShape) else ()
+        self.standing = set(range(len(layers)))
+        """Las capas del jefe que siguen en pie. Vacío en los demás (`world/boss.py`)."""
         self.wave: int | None = None
         """La oleada a la que pertenece: el índice de su sección `wave`, o `None`. La
         oleada no se limpia mientras quede uno vivo con su etiqueta."""
@@ -117,6 +120,14 @@ class Enemy:
         return bool(self.edges)
 
     @property
+    def broken(self) -> int:
+        """Cuántas capas del jefe se quebraron. 0 en los demás."""
+        shape = self.spec.shape
+        if not isinstance(shape, NestedShape):
+            return 0
+        return len(shape.layers) - len(self.standing)
+
+    @property
     def stray(self) -> bool:
         """Si es una línea suelta, la que dona el regenerador: el único segmento del
         balance. No es enjambre: no cuenta para la masa crítica, y no se cura."""
@@ -139,6 +150,13 @@ class Enemy:
         - `velocity` pasa a la que tenía ese punto: `v + ω × (c' − c)`.
         """
         self.edges.remove(k)
+        if self.edges:
+            self._recenter()
+
+    def drop_edges(self, edges: Collection[int]) -> None:
+        """Quita todas las líneas `edges` de una vez, como `remove_edge` con cada una:
+        la capa del jefe que se quiebra."""
+        self.edges = [k for k in self.edges if k not in edges]
         if self.edges:
             self._recenter()
 

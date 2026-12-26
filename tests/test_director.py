@@ -390,7 +390,7 @@ def test_secciones_empiezan_en_una_frase_tras_la_oleada(data: st.DataObject) -> 
 
 def test_drops_del_balance_son_oleadas() -> None:
     kinds = {s.name: s.kind for s in BALANCE.director.sections}
-    assert kinds["drop_1"] == kinds["drop_2"] == "wave"
+    assert kinds["drop_1"] == kinds["drop_2"] == kinds["jefe"] == "wave"
 
 
 def test_las_siguientes_se_corren_lo_mismo() -> None:
@@ -805,16 +805,16 @@ def test_lados_cargan_el_mazo() -> None:
     assert deck_weights(seccion_, enemigos, 1.0) == [1.0, 1.0]
 
 
-def test_infinito_empieza_al_limpiar_el_drop_2() -> None:
+def test_infinito_empieza_al_limpiar_al_jefe() -> None:
     spec = BALANCE.director
     director = Director(spec, BALANCE.enemies, SPAWNING, random.Random(1))
-    drop_2 = [s.name for s in spec.sections].index("drop_2")
+    jefe = [s.name for s in spec.sections].index("jefe")
     paso = 0
     while director.section.kind != "endless":
         paso += 1
         assert bar_at(paso, spec.bpm) < 200
         director.update(paso, wave_alive=False, bodies=0)
-    assert director.section_index == drop_2 + 1
+    assert director.section_index == jefe + 1
     assert director.section.name == "infinito"
     # Foco 6: empieza en una frase.
     frase = math.floor(bar_at(paso, spec.bpm) / PHRASE_BARS) * PHRASE_BARS

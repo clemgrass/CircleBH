@@ -363,12 +363,22 @@ class Director:
                 bought += self._buy(self.section.bars, closing=True)
             self.section_index += 1
             self._spent = 0.0
-            self._factor = self.budget_factor
+            self._factor = self._price_factor()
             self._next = self._pick()
         if self.section.kind != "wave":
             bars = bar - self._starts[self.section_index]
             bought += self._buy(bars, closing=False, bodies=bodies)
         return bought
+
+    def _price_factor(self) -> float:
+        """Por cuánto multiplican los precios el presupuesto de la sección en curso. Una
+        oleada de solitarios, como la del jefe, no cambia: con el doble de presupuesto
+        vendrían dos jefes a la vez."""
+        section = self.section
+        alone = section.kind == "wave" and all(
+            self.enemies[entry.enemy].solitary for entry in section.deck
+        )
+        return 1.0 if alone else self.budget_factor
 
     def _open_wave(self) -> list[Purchase]:
         """Compra la oleada entera: su `burst`, recortando la última formación a lo que
@@ -391,11 +401,16 @@ class Director:
         su último compás (ADR 0026): si la oleada terminara en la frase que ya decidió,
         la sección siguiente sonaría como el drop durante toda su primera frase. Si la
         siguiente exige más capas, el margen suma una frase: la de la subida, que la
-        música decide al empezarla."""
+        música decide al empezarla. Antes del infinito también la suma: ahí los puntos de
+        experiencia se van, y el jugador necesita tiempo para recoger lo que dejó el
+        jefe."""
         index = self.section_index
         own_end = self._starts[index] + self.section.bars
         following = self.spec.sections[index + 1 : index + 2]
-        rises = any(s.layers[0] > self.section.layers[0] for s in following)
+        rises = any(
+            s.layers[0] > self.section.layers[0] or s.kind == "endless"
+            for s in following
+        )
         margin = 1 + (PHRASE_BARS if rises else 0)
         end = max(own_end, bar + margin)
         self._start_next_at(PHRASE_BARS * math.ceil(end / PHRASE_BARS))

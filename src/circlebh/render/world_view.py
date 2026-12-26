@@ -3,12 +3,14 @@
 import pygame
 from pygame.math import Vector2
 
-from circlebh.balance import CircleShape, VanishEnd
+from circlebh.balance import CircleShape, NestedShape, VanishEnd
 from circlebh.render.glow import draw_glow
 from circlebh.render.palette import Palette
 from circlebh.viewport import Viewport
+from circlebh.world.actions import Barrage
 from circlebh.world.bullets import Bullet
 from circlebh.world.clock import STEP
+from circlebh.world.enemy import Enemy
 from circlebh.world.figures import local_lines
 from circlebh.world.game import World
 
@@ -98,6 +100,8 @@ def draw_world(
         else:
             draw_lines(screen, viewport, enemy.lines(), color, line_width)
 
+        draw_warning(screen, world, enemy, viewport, palette)
+
     merge = world.merge
     if merge.blink(world.steps):
         # El aviso: la silueta de la gran estrella, encima del jugador.
@@ -162,6 +166,23 @@ def draw_player(
         pygame.draw.circle(screen, color, center, radius * viewport.scale, width)
 
 
+def draw_warning(
+    screen: pygame.Surface,
+    world: World,
+    enemy: Enemy,
+    viewport: Viewport,
+    palette: Palette,
+) -> None:
+    """El aviso del jefe: en cada boca, un punto con el acento crece hasta el tamaño de
+    la bala que va a salir de ahí."""
+    for action in enemy.actions:
+        if isinstance(action, Barrage) and action.warned > 0:
+            radius = world.balance.enemy_bullet.radius * action.warned * viewport.scale
+            for muzzle in action.muzzles(enemy):
+                center = viewport.to_screen(muzzle)
+                pygame.draw.circle(screen, palette.accent, center, max(1.0, radius))
+
+
 def draw_orbs(
     screen: pygame.Surface, world: World, viewport: Viewport, palette: Palette
 ) -> None:
@@ -169,7 +190,13 @@ def draw_orbs(
     (decisión 4), entre el menor y el mayor `threat` del balance."""
     if not world.orbs:
         return
-    threats = [e.threat for e in world.balance.enemies.values() if e.threat > 0]
+    # Sin el jefe: vale tanto, que todos los demás se verían iguales. El suyo queda en el
+    # tope de la escala.
+    threats = [
+        e.threat
+        for e in world.balance.enemies.values()
+        if e.threat > 0 and not isinstance(e.shape, NestedShape)
+    ]
     lowest, highest = min(threats), max(threats)
     span = highest - lowest
     small, big = ORB_GLOW

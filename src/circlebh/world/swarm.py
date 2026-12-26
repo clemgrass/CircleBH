@@ -30,19 +30,12 @@ def step_swarm(
     """Avanza un paso a los enemigos vivos, y devuelve cuántos pares corrigió la red de
     seguridad.
 
-    Los vecinos de cada uno son los que están a menos de `charges.cutoff`: con radio
-    `cutoff / 2` para todos, "se tocan" en la grilla justo a esa distancia.
-
     Los fantasmas no entran: los demás los atraviesan, sin fuerzas ni red de seguridad.
     """
     alive = [enemy for enemy in enemies if enemy.alive and not enemy.spec.phantom]
-    half = charges.cutoff / 2
-    pairs = SpatialGrid(charges.cutoff).pairs(
-        [enemy.position for enemy in alive], [half] * len(alive)
-    )
     neighbors: list[list[Enemy]] = [[] for _ in alive]
     # Ordenados, para que las sumas de cada uno vayan siempre en el mismo orden.
-    for i, j in sorted(pairs):
+    for i, j in sorted(_neighbor_pairs(alive, charges)):
         neighbors[i].append(alive[j])
         neighbors[j].append(alive[i])
     accelerations = [
@@ -56,6 +49,34 @@ def step_swarm(
     for enemy, acceleration in zip(alive, accelerations, strict=True):
         enemy.step(acceleration)
     return separate(alive, charges.cutoff)
+
+
+def _neighbor_pairs(
+    enemies: Sequence[Enemy], charges: ChargesSpec
+) -> set[tuple[int, int]]:
+    """Los pares que se sienten, con `i < j`: los que están a menos de `charges.cutoff`.
+    Con radio `cutoff / 2` para todos, "se tocan" en la grilla justo a esa distancia.
+
+    El núcleo duro de un cuerpo grande, como el jefe, llega más lejos que el corte. Son
+    pocos, así que se revisan contra todos, como en `_close_pairs`."""
+    half = charges.cutoff / 2
+    found = SpatialGrid(charges.cutoff).pairs(
+        [enemy.position for enemy in enemies], [half] * len(enemies)
+    )
+    reach = charges.core_reach
+    big = [
+        i
+        for i, enemy in enumerate(enemies)
+        if reach * enemy.radius > charges.cutoff / 2
+    ]
+    for i in big:
+        a = enemies[i]
+        for j, b in enumerate(enemies):
+            if j != i and a.position.distance_to(b.position) < reach * (
+                a.radius + b.radius
+            ):
+                found.add((min(i, j), max(i, j)))
+    return found
 
 
 def separate(enemies: Sequence[Enemy], cell_size: float) -> int:

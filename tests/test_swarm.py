@@ -65,6 +65,20 @@ def test_orden_de_la_lista_no_importa(
         )
 
 
+def test_un_cuerpo_grande_aparta_antes_de_tocar() -> None:
+    # El núcleo del jefe llega más lejos que el corte de la ley de cargas. Si la grilla
+    # no lo viera, el enjambre entraría en su cuerpo, y lo sacaría la red de seguridad.
+    boss = replace(BALANCE.enemies["boss"], patterns=())
+    nucleo = BALANCE.charges.core_reach * (boss.radius + HEXAGON.radius)
+    assert nucleo > BALANCE.charges.cutoff
+    cerca = Enemy(SOLO_COULOMB, Vector2(nucleo - 10, 0))
+    lejos = Enemy(SOLO_COULOMB, Vector2(-nucleo - 10, 0))
+    assert paso([Enemy(boss, Vector2()), cerca, lejos]) == 0
+    assert cerca.velocity.x > 0
+    # Borde: donde termina el núcleo, ya no lo siente.
+    assert lejos.velocity == Vector2()
+
+
 def test_solo_entran_los_vivos() -> None:
     # Foco de revisión 1: un muerto tiene masa 0; si entrara, dividiría por cero.
     vivo = Enemy(HEXAGON, Vector2(100, 0))

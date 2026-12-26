@@ -327,11 +327,97 @@ class SegmentShape:
         return 1
 
 
-type Shape = StarPolygonShape | CircleShape | SegmentShape
+@dataclass(frozen=True, kw_only=True)
+class LayerSpec:
+    """Una capa del jefe: un polígono regular con el centro de los demás."""
+
+    sides: int
+    """Cuántos lados tiene. Cada uno es una línea."""
+
+    scale: float
+    """Su radio, como fracción del radio del enemigo. La primera capa mide 1."""
+
+    holds: float
+    """Con qué fracción de sus líneas ya no se sostiene: al llegar ahí, se quiebra
+    entera. Con 0, hay que quitárselas todas."""
+
+    brood: str
+    """El enemigo que sale al quebrarse, una clave de `enemies`, o `""` si ninguno."""
+
+    count: int
+    """Cuántos salen."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class NestedShape:
+    """La figura del jefe: polígonos regulares, uno dentro de otro (ADR 0036)."""
+
+    kind: Literal["nested"] = "nested"
+
+    layers: tuple[LayerSpec, ...]
+    """Las capas, de afuera hacia adentro."""
+
+    @property
+    def line_count(self) -> int:
+        """Las líneas de la figura entera: los lados de todas sus capas."""
+        return sum(layer.sides for layer in self.layers)
+
+
+type Shape = StarPolygonShape | CircleShape | SegmentShape | NestedShape
 """La figura de un enemigo. En el JSON, su campo `kind` dice cuál es."""
 
 
-type ActionSpec = ChargeSpec | VolleySpec | SpiralSpec | RegenerateSpec | DeliverSpec
+@dataclass(frozen=True, kw_only=True)
+class BarragePhase:
+    """Cómo dispara el jefe con cierta cantidad de capas quebradas. Usa los mismos
+    operadores que tus armas: reparto, giro, reflejo y ritmo."""
+
+    arms: int
+    """Cuántas balas salen a la vez, repartidas en la vuelta: `Cₙ`."""
+
+    turn: float
+    """Cuánto gira el reparto entre un golpe y el siguiente, en radianes."""
+
+    mirror: bool
+    """Si cada golpe dispara también el reflejo: el mismo reparto, girado al revés."""
+
+    hits: int
+    """Los golpes por compás, repartidos lo más parejo posible: `E(hits, 16)`."""
+
+    bars: float
+    """Cuántos compases dura la ronda."""
+
+    rest: float
+    """Cuántos compases calla antes de la siguiente. La cadencia del peligro lo acorta."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class BarrageSpec:
+    """Acción: el ataque del jefe, por rondas y al ritmo de la música (ADR 0036)."""
+
+    kind: Literal["barrage"] = "barrage"
+
+    speed: float
+    """La rapidez de sus balas. Más lentas que las de una ráfaga: son muchas."""
+
+    warning: float
+    """Cuántos compases avisa antes de cada ronda. Mientras avisa, deja de girar."""
+
+    max_distance: float
+    """Solo empieza una ronda con el jugador a esta distancia o menos: nadie dispara
+    desde fuera de la vista."""
+
+    clearance: float
+    """Ninguna bala nace a menos de esto del jugador: no se podría esquivar."""
+
+    phases: tuple[BarragePhase, ...]
+    """Una por cada capa quebrada, desde ninguna. Con más capas quebradas que fases,
+    sigue en la última."""
+
+
+type ActionSpec = (
+    ChargeSpec | VolleySpec | SpiralSpec | RegenerateSpec | DeliverSpec | BarrageSpec
+)
 """Una acción: lo que el enemigo hace y no es una fuerza (ADR 0021). En el JSON, su
 campo `kind` dice cuál es."""
 
@@ -1695,6 +1781,58 @@ BALANCE = Balance(
             ),
             split_into="",
         ),
+        "boss": EnemySpec(
+            shape=NestedShape(
+                kind="nested",
+                layers=(
+                    LayerSpec(
+                        sides=40, scale=1.0, holds=0.45, brood="triangle", count=4
+                    ),
+                    LayerSpec(
+                        sides=28, scale=0.72, holds=0.4, brood="hexagon", count=6
+                    ),
+                    LayerSpec(
+                        sides=16, scale=0.46, holds=0.3, brood="triangle", count=5
+                    ),
+                    LayerSpec(sides=6, scale=0.22, holds=0.0, brood="", count=0),
+                ),
+            ),
+            radius=150.0,
+            speed=70.0,
+            friction=2.0,
+            spin=0.25,
+            anchored=False,
+            phantom=False,
+            solitary=True,
+            charge_per_line=0.1,
+            mass_per_line=5.0,
+            patterns=(SeekSpec(kind="seek", strength=140.0),),
+            threat=400.0,
+            actions=(
+                BarrageSpec(
+                    kind="barrage",
+                    speed=200.0,
+                    warning=0.5,
+                    max_distance=620.0,
+                    clearance=60.0,
+                    phases=(
+                        BarragePhase(
+                            arms=5, turn=0.3, mirror=False, hits=4, bars=2.0, rest=1.5
+                        ),
+                        BarragePhase(
+                            arms=6, turn=0.22, mirror=False, hits=5, bars=2.0, rest=1.5
+                        ),
+                        BarragePhase(
+                            arms=5, turn=0.16, mirror=True, hits=6, bars=2.0, rest=1.0
+                        ),
+                        BarragePhase(
+                            arms=8, turn=0.12, mirror=True, hits=8, bars=3.0, rest=1.0
+                        ),
+                    ),
+                ),
+            ),
+            split_into="",
+        ),
     },
     spawning=SpawningSpec(
         distance=800.0, max_per_step=4, formation_gap=20.0, formation_size=(3, 6)
@@ -1806,6 +1944,17 @@ BALANCE = Balance(
                     DeckEntry(enemy="divider", weight=0.5),
                 ),
                 formations=("ring", "line", "cluster"),
+            ),
+            SectionSpec(
+                name="jefe",
+                kind="wave",
+                bars=8.0,
+                budget_start=0.0,
+                budget_end=0.0,
+                burst=400.0,
+                layers=(3, 3),
+                deck=(DeckEntry(enemy="boss", weight=1.0),),
+                formations=("single",),
             ),
             SectionSpec(
                 name="infinito",
