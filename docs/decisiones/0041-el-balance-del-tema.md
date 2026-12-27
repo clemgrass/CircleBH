@@ -56,21 +56,23 @@ Los números están en el balance. Los que más cambiaron:
 
 ### Lo medido
 
-42 semillas por σ, hasta 300 s cada una, el 2026-12-26. `h` son las muertes por minuto.
+126 semillas por σ, hasta 300 s cada una, el 2026-12-26 (balance `340c7dd7f8ad`, código `8a764d864cbe`). `h` son las muertes por minuto.
 
 | Sección | Llega, σ 0,2 | `h`, σ 0,2 | Llega, σ 0,5 | `h`, σ 0,5 |
 |---|---|---|---|---|
 | intro | 100 % | 0,00 | 100 % | 0,00 |
-| subida | 100 % | 0,06 | 100 % | 0,03 |
-| drop 1 | 95 % | 0,22 | 98 % | 0,42 |
-| respiro | 79 % | 0,00 | 76 % | 0,00 |
-| subida 2 | 79 % | 0,12 | 76 % | 0,06 |
-| drop 2 | 74 % | 0,72 | 71 % | 0,52 |
-| jefe | **52 %** | 0,69 | **57 %** | 0,49 |
+| subida | 100 % | 0,06 | 100 % | 0,02 |
+| drop 1 | 95 % | 0,18 | 98 % | 0,39 |
+| respiro | 86 % | 0,00 | 80 % | 0,01 |
+| subida 2 | 86 % | 0,05 | 79 % | 0,10 |
+| drop 2 | 83 % | 0,64 | 75 % | 0,59 |
+| jefe | **60 %** | 0,76 | **57 %** | 0,58 |
 
-- **Se cumple la forma y la meta:** la mayoría llega al jefe, y el drop 2 es más peligroso que el drop 1.
-- **La habilidad se nota recién con mucho error.** Con σ 1,2 llegó al jefe el 7 %, medido con el drop 2 en 28. Entre 0,2 y 0,5 no hay diferencia clara: con 42 partidas, el error es de unos 8 puntos.
-- **Quedan partidas largas.** En 2 de 42, con σ 0,2, el drop 1 seguía sin limpiar a los 300 s. Las que se identificaron tenían tarjetas que se anulan entre sí, como cargar el punto y anclarlo al jugador. Alguien que elige sus tarjetas lo evita; P1 no.
+- **Se cumple la meta:** la mayoría llega al jefe, y el drop 2 es más peligroso que el drop 1.
+- **El jefe no es claramente más peligroso que el drop 2.** Con σ 0,2 lo es, y con σ 0,5 empatan.
+- **42 partidas no alcanzaban para decidir.** Las primeras 42 dieron 48 % y 55 %, con un error de unos 8 puntos. Se agrandó la muestra, con la regla fijada antes de mirar: publicar lo que diera, y ajustar si σ 0,2 quedaba bajo 50 %. Con 126, el error es de unos 4 puntos.
+- **La habilidad se nota recién con mucho error.** Con σ 1,2 llegó al jefe el 7 %, medido con el drop 2 en 28. Entre 0,2 y 0,5 no hay diferencia clara.
+- **Quedan partidas largas.** En 2 de 126, con σ 0,2, el drop 1 seguía sin limpiar a los 300 s. Las que se identificaron tenían tarjetas que se anulan entre sí, como cargar el punto y anclarlo al jugador. Alguien que elige sus tarjetas lo evita; P1 no.
 
 - **El apuro es una garantía, no lo que arregló los drops.** Con el arma del inicio y 12 semillas, los drops se limpian casi igual con él y sin él (20 y 44 compases el peor, contra 20 y 32). Los arregló que el piloto rodee. Donde sí pesa es en el jefe: con el arma del inicio mueren los 12, y sin apuro, 8.
 
@@ -89,7 +91,7 @@ Los números están en el balance. Los que más cambiaron:
 - Tests de las tarjetas: con una sola arma que apunta, no se ofrece dejar de apuntar.
 - `test_ninguna_oleada_queda_pegada`, de `simulacion`: con el arma del inicio, cada oleada se limpia o termina la partida antes de 64 compases.
 - Tests del piloto: no corre delante de una bala, rodea y da la vuelta al que le tapa la experiencia.
-- `uv run python tools/medir_balance.py --semillas 42 --segundos 300` repite la medición.
+- `uv run python tools/medir_balance.py --semillas 126 --sigmas 0.2 0.5 --segundos 300` repite la medición. Tarda unos 20 minutos; con 42 semillas son 6, pero solo sirve para cambios grandes.
 
 ## Pros y contras de las opciones
 
