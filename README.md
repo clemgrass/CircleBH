@@ -17,7 +17,7 @@ Un juego del género survivors hecho en Python con [pygame-ce](https://pyga.me/)
 
 ## Jugar
 
-Descarga el zip de tu sistema desde [Releases](https://github.com/clemgrass/CircleBH/releases): Windows x64, macOS con Apple Silicon o Linux x64. Descomprímelo y abre `circlebh` (en Windows, `circlebh.exe`) dentro de la carpeta `circlebh`.
+Descarga el zip de tu sistema desde [Releases](https://github.com/clemgrass/CircleBH/releases): Windows x64 o Linux x64. Descomprímelo y abre `circlebh` (en Windows, `circlebh.exe`) dentro de la carpeta `circlebh`. La 0.3.0 no trae zip de macOS: en un Mac, juega desde el código.
 
 O juega desde el código, con [uv](https://docs.astral.sh/uv/) 0.13.9:
 
@@ -45,7 +45,6 @@ Disparas solo: lo tuyo es moverte. Al terminar puedes copiar la semilla y pasár
 El juego no está firmado, así que el sistema avisa la primera vez que lo abres.
 
 - **Windows:** aparece el aviso azul de SmartScreen. Elige **Más información** y después **Ejecutar de todas formas**. Si tienes activado el Control inteligente de aplicaciones de Windows 11, no deja abrirlo.
-- **macOS:** el sistema dice que no puede verificar `circlebh`. Ve a **Configuración del Sistema > Privacidad y seguridad**, busca el aviso en **Seguridad** y elige **Abrir de todos modos**. El botón dura cerca de una hora después del intento. Si vuelve a avisar por otros archivos de la carpeta, quítale la cuarentena a toda la carpeta desde la Terminal: `xattr -dr com.apple.quarantine circlebh`
 - **Linux:** abre `./circlebh` desde la carpeta.
 
 Si prefieres no abrir un ejecutable sin firma, juega desde el código.

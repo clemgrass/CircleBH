@@ -17,7 +17,7 @@ A survivors-like game made in Python with [pygame-ce](https://pyga.me/). Everyth
 
 ## Play
 
-Download the zip for your system from [Releases](https://github.com/clemgrass/CircleBH/releases): Windows x64, macOS with Apple Silicon or Linux x64. Unzip it and open `circlebh` (on Windows, `circlebh.exe`) inside the `circlebh` folder.
+Download the zip for your system from [Releases](https://github.com/clemgrass/CircleBH/releases): Windows x64 or Linux x64. Unzip it and open `circlebh` (on Windows, `circlebh.exe`) inside the `circlebh` folder. Version 0.3.0 has no macOS zip: on a Mac, play from source.
 
 Or play from source, with [uv](https://docs.astral.sh/uv/) 0.13.9:
 
@@ -45,7 +45,6 @@ You shoot automatically: your job is to move. When a run ends, you can copy its 
 The game is not signed, so your system warns you the first time you open it.
 
 - **Windows:** the blue SmartScreen warning appears. Choose **More info** and then **Run anyway**. If Smart App Control is on in Windows 11, it does not let you open the game.
-- **macOS:** the system says it cannot verify `circlebh`. Go to **System Settings > Privacy & Security**, find the warning under **Security** and choose **Open Anyway**. The button lasts about an hour after the attempt. If it warns you again about other files in the folder, remove the quarantine from the whole folder in the Terminal: `xattr -dr com.apple.quarantine circlebh`
 - **Linux:** open `./circlebh` from the folder.
 
 If you would rather not open an unsigned program, play from source.

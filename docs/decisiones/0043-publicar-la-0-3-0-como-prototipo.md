@@ -42,7 +42,7 @@ Elegimos **bajar la versión a 0.3.0 y publicarla como prototipo** (decisión de
 ### Confirmación
 
 - `uv version --short` da `0.3.0`, y `release.yml` falla si el tag no calza con ese número.
-- El Release v0.3.0 existe, con los tres zips.
+- El Release v0.3.0 existe, con los zips de Windows y Linux. El de macOS no se pudo armar: GitHub no tuvo máquinas disponibles (2026-12-28). `release.yml` lo sigue armando para la próxima versión.
 - `README.md` y `README.en.md` dicen que es un prototipo.
 
 ## Pros y contras de las opciones
