@@ -4,6 +4,8 @@
 
 A survivors-like game made in Python with [pygame-ce](https://pyga.me/). Everything is drawn with code: there are no sprites or images. The arena is a Cartesian plane, and every attack is a point that follows a mathematical function. Upgrading a weapon means changing its function.
 
+**Status:** playable prototype. It tests one idea: every weapon is a function you edit as you play. You can play it from start to finish, but the balance is not final, and no further development is planned for now.
+
 ![A run: the player, a circle with two rings, surrounded by polygons with missing lines and red bullets](docs/media/portada.png)
 
 - **Your weapons are functions.** You compose them with 77 cards: wave, spin, differentiate, bounce, split.

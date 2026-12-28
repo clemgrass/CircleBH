@@ -1,5 +1,5 @@
 ---
-estado: aceptado
+estado: reemplazado por el ADR 0043
 fecha: 2026-11-20
 ---
 

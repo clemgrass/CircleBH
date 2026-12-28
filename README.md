@@ -4,6 +4,8 @@
 
 Un juego del género survivors hecho en Python con [pygame-ce](https://pyga.me/). Todo se dibuja con código: no hay sprites ni imágenes. El escenario es un plano cartesiano, y cada ataque es un punto que sigue una función matemática. Mejorar un arma es cambiar su función.
 
+**Estado:** prototipo jugable. Prueba una idea: que cada arma sea una función que editas mientras juegas. Se juega de principio a fin, pero el balance no es definitivo, y por ahora no hay más desarrollo planeado.
+
 ![Una partida: el jugador, un círculo con dos anillos, rodeado de polígonos a los que les faltan líneas y de balas rojas](docs/media/portada.png)
 
 - **Tus armas son funciones.** Las compones con 77 tarjetas: ondular, girar, derivar, rebotar, dividirse.
