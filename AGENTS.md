@@ -138,7 +138,7 @@ Es un repo público de portafolio: el código y el README se leen como ejemplo d
   - la plantilla trae Qué cambia, Por qué, Verificación y Prueba manual. Tú escribes los pasos y el usuario, el resultado;
   - si hay una revisión abierta, `main` se integra con merge, no con rebase;
   - el squash merge, con el título del PR, lo hace el usuario.
-- **Versiones:** SemVer, y 1.0.0 es el MVP completo. La versión se sube con `uv version` en el PR. Un tag `vX.Y.Z` en `main` dispara el release, y lo crea el usuario (ADR 0009, 0024 y 0042).
+- **Versiones:** SemVer. La 0.3.0 es el primer Release y se publica como prototipo; la 1.0.0 queda para un juego terminado. La versión se sube con `uv version` en el PR. Un tag `vX.Y.Z` en `main` dispara el release, y lo crea el usuario (ADR 0009, 0042 y 0043).
 
 ## Preguntas abiertas
 - El nombre del juego. `circlebh` es provisorio.

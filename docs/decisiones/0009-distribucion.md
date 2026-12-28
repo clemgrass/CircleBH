@@ -1,5 +1,5 @@
 ---
-estado: aceptado; los releases 0.x los reemplaza el ADR 0024
+estado: aceptado; desde qué versión hay Releases lo decide el ADR 0043
 fecha: 2026-11-18
 ---
 
