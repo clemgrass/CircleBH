@@ -7,7 +7,7 @@ from dataclasses import replace
 from fractions import Fraction
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from pygame.math import Vector2
 
@@ -196,6 +196,7 @@ RAPIDO = replace(
         bpm=124.0,
         max_alive=300,
         endless=BALANCE.director.endless,
+        overtime=BALANCE.director.overtime,
         sections=(
             SectionSpec(
                 name="rapida",
@@ -366,6 +367,8 @@ def test_formacion_que_no_cabe_se_rechaza_al_crear_el_mundo() -> None:
         World(balance, random.Random(1))
 
 
+# Sin plazo por ejemplo: simula una partida, y 200 ms medirían la máquina (#118).
+@settings(deadline=None)
 @given(seed=st.integers(0, 2**32 - 1))
 def test_aparece_fuera_de_la_vista_aunque_el_jugador_avance(seed: int) -> None:
     # Negativo: lo que espera en la cola se ubica desde donde está el jugador al salir,
@@ -579,9 +582,11 @@ def test_en_el_infinito_nacen_con_el_peligro_del_director() -> None:
     peligros = []
     for paso in range(1, 3600):
         antes = {id(enemy) for enemy in world.enemies}
+        # El peligro del paso se lee al empezar: es el mismo para todos en ese paso.
+        peligro = world.director.danger
         world.update(Vector2())
         nuevos = [e for e in world.enemies if id(e) not in antes and e.spec in mazo]
-        assert all(e.danger == world.director.danger for e in nuevos)
+        assert all(e.danger == peligro for e in nuevos)
         peligros += [e.danger.speed for e in nuevos]
         if paso > 1800 and paso % 60 == 0:
             # Tras 30 s con el tope lleno, matar a algunos abre espacio.
@@ -615,3 +620,42 @@ def test_sin_mejoras_en_el_infinito() -> None:
         isinstance(w, ProjectileWeapon) and w.spec == BALANCE.weapon
         for w in world.weapons
     )
+
+
+# --- Lo que usa el dibujo entre dos pasos (ADR 0038) ---
+
+
+@pytest.mark.parametrize("seccion", ["drop_1", "infinito"])
+def test_previous_es_donde_estaba_antes_del_paso(seccion: str) -> None:
+    # El dibujo va de `previous` a `position`. Si algo quedara con un `previous` viejo,
+    # temblaría en pantalla.
+    balance = replace(BALANCE, director=start_from(BALANCE.director, seccion))
+    world = World(balance, random.Random(3), lethal=False)
+    vistos = 0
+    for paso in range(900):
+        antes = {id(e): (e, Vector2(e.position), len(e.edges)) for e in world.enemies}
+        puntos = {id(o): (o, Vector2(o.position)) for o in world.orbs}
+        jugador = Vector2(world.player.position)
+        if world.hand:
+            world.choose(0)
+        world.update(Vector2(1, 0).rotate(paso))
+        assert world.player.previous == jugador
+        for enemy in world.enemies:
+            if id(enemy) not in antes:
+                continue
+            _, position, lineas = antes[id(enemy)]
+            # Al perder o ganar una línea, el origen pasa al nuevo centro de masa.
+            if len(enemy.edges) == lineas:
+                assert enemy.previous == position
+                vistos += 1
+        for orb in world.orbs:
+            if id(orb) in puntos:
+                assert orb.previous == puntos[id(orb)][1]
+    assert vistos > 1000
+
+
+def test_lo_que_aparece_no_viene_de_otra_parte() -> None:
+    # Borde: en su primer cuadro, un enemigo se dibuja quieto donde apareció.
+    enemy = Enemy(HEXAGON_REAL, Vector2(300, 40))
+    assert enemy.previous == enemy.position
+    assert enemy.previous_angle == enemy.angle

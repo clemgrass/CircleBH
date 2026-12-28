@@ -9,8 +9,13 @@ from hypothesis import strategies as st
 from circlebh.world.clock import (
     FixedStepClock,
     capture_steps,
+    resume_distance,
+    resume_rate,
+    resume_steps,
+    slowdown_distance,
     slowdown_rate,
     slowdown_steps,
+    step_fraction,
 )
 
 
@@ -123,3 +128,95 @@ def test_lo_recorrido_es_la_suma_de_la_velocidad(n: int) -> None:
     # paso.
     recorrido = sum(slowdown_rate(j, n) for j in range(2 * n))
     assert abs(recorrido - slowdown_steps(2 * n, n)) <= 1
+
+
+# --- El arranque después de la mano (#124) ---
+
+
+def test_el_arranque_recorre_la_mitad_de_su_tiempo() -> None:
+    # Con 30 pasos (0,5 s), la velocidad sube en línea recta de 0 a 1: el área es 15.
+    assert resume_steps(0, 30) == 0
+    assert resume_steps(15, 30) == 3
+    assert resume_steps(30, 30) == 15
+
+
+def test_velocidad_del_arranque() -> None:
+    assert resume_rate(0, 30) == 0
+    assert resume_rate(15, 30) == pytest.approx(0.5)
+    assert resume_rate(30, 30) == 1
+    # Después del arranque, el mundo va a su velocidad.
+    assert resume_rate(500, 30) == 1
+
+
+def test_sin_arranque_el_mundo_vuelve_de_golpe() -> None:
+    # Borde: con 0 s en la configuración.
+    assert resume_rate(0, 0) == 1
+    assert resume_steps(1, 0) == 1
+
+
+@given(total=st.integers(min_value=1, max_value=240))
+def test_el_arranque_da_a_lo_mas_un_paso_por_escena(total: int) -> None:
+    hechos = [resume_steps(j, total) for j in range(total + 5)]
+    assert all(0 <= b - a <= 1 for a, b in itertools.pairwise(hechos))
+
+
+@given(n=st.integers(min_value=1, max_value=60))
+def test_el_arranque_es_el_frenado_al_reves(n: int) -> None:
+    # Las dos rampas son simétricas: juntas cubren la velocidad completa.
+    assert resume_rate(n, 2 * n) == pytest.approx(1 - slowdown_rate(n, n))
+
+
+# --- El dibujo entre dos pasos (ADR 0038) ---
+
+
+@given(
+    cuadros=st.lists(st.floats(min_value=0, max_value=0.3), max_size=60),
+    speed=st.floats(min_value=0.1, max_value=5),
+)
+def test_alpha_es_lo_que_falta_del_paso(cuadros: list[float], speed: float) -> None:
+    clock = FixedStepClock()
+    assert clock.alpha == 0
+    for real_dt in cuadros:
+        clock.advance(real_dt, speed)
+        assert 0 <= clock.alpha < 1
+
+
+def test_alpha_a_medio_paso() -> None:
+    clock = FixedStepClock()
+    clock.advance(1.5 / 60)
+    assert clock.alpha == pytest.approx(0.5)
+
+
+@given(
+    n=st.integers(min_value=1, max_value=60), alpha=st.floats(min_value=0, max_value=1)
+)
+def test_frenando_lo_dibujado_nunca_retrocede(n: int, alpha: float) -> None:
+    # Lo que se ve es `pasos dados − 1 + fracción`: tiene que crecer siempre, y quedar
+    # quieto justo al abrirse la mano.
+    antes = -1.0
+    for j in range(2 * n + 1):
+        dados = slowdown_steps(j, n)
+        visto = dados - 1 + step_fraction(slowdown_distance(j + alpha, n), dados)
+        assert visto >= antes - 1e-9
+        antes = visto
+    assert antes == pytest.approx(n - 1)
+
+
+@given(
+    total=st.integers(min_value=1, max_value=240),
+    alpha=st.floats(min_value=0, max_value=1),
+)
+def test_arrancando_lo_dibujado_nunca_retrocede(total: int, alpha: float) -> None:
+    antes = -1.0
+    for j in range(total):
+        dados = resume_steps(j, total)
+        visto = dados - 1 + step_fraction(resume_distance(j + alpha, total), dados)
+        assert visto >= antes - 1e-9
+        antes = visto
+
+
+def test_la_fraccion_queda_entre_0_y_1() -> None:
+    # Negativo: un paso que se atrasó no dibuja más allá de donde está el mundo.
+    assert step_fraction(3.4, 3) == pytest.approx(0.4)
+    assert step_fraction(4.7, 3) == 1
+    assert step_fraction(2.5, 3) == 0

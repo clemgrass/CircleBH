@@ -11,13 +11,14 @@ from circlebh.world.clock import STEP
 from circlebh.world.danger import Danger
 from circlebh.world.enemy import Enemy
 from circlebh.world.patterns import Context, Coulomb, Orbit, Seek, make_pattern
+from circlebh.world.swarm import neighbor_forces
 
 HEXAGON = BALANCE.enemies["hexagon"]
 SOLO_COULOMB = replace(HEXAGON, patterns=(CoulombSpec(),))
 
 
 def contexto(
-    neighbors: list[Enemy] | None = None,
+    neighbor_force: Vector2 | None = None,
     player_charge: float = 0.0,
     player_velocity: Vector2 | None = None,
 ) -> Context:
@@ -26,8 +27,13 @@ def contexto(
         player_velocity=player_velocity or Vector2(),
         player_charge=player_charge,
         charges=BALANCE.charges,
-        neighbors=neighbors or [],
+        neighbor_force=neighbor_force or Vector2(),
     )
+
+
+def junto_a(enemy: Enemy, *vecinos: Enemy) -> Context:
+    """El contexto de `enemy` con esos vecinos, como lo arma `step_swarm`."""
+    return contexto(neighbor_forces([enemy, *vecinos], BALANCE.charges)[0])
 
 
 def test_make_pattern_elige_la_clase_por_su_spec() -> None:
@@ -69,8 +75,8 @@ def test_herido_empuja_menos() -> None:
     for k in range(3):
         herido.remove_edge(k)
     coulomb = Coulomb()
-    por_el_sano = coulomb.acceleration(a, contexto([sano])).length()
-    por_el_herido = coulomb.acceleration(a, contexto([herido])).length()
+    por_el_sano = coulomb.acceleration(a, junto_a(a, sano)).length()
+    por_el_herido = coulomb.acceleration(a, junto_a(a, herido)).length()
     assert por_el_herido < por_el_sano
 
 
@@ -83,14 +89,14 @@ def test_lo_que_recibe_no_depende_de_sus_lineas() -> None:
     for k in range(3):
         herido.remove_edge(k)
     coulomb = Coulomb()
-    assert tuple(coulomb.acceleration(herido, contexto([vecino]))) == pytest.approx(
-        tuple(coulomb.acceleration(sano, contexto([vecino])))
-    )
+    assert tuple(
+        coulomb.acceleration(herido, junto_a(herido, vecino))
+    ) == pytest.approx(tuple(coulomb.acceleration(sano, junto_a(sano, vecino))))
 
 
 def test_no_se_repele_a_si_mismo() -> None:
     enemy = Enemy(SOLO_COULOMB, Vector2(50, 0))
-    assert Coulomb().acceleration(enemy, contexto([enemy])) == Vector2()
+    assert Coulomb().acceleration(enemy, junto_a(enemy)) == Vector2()
 
 
 def test_la_carga_del_jugador_lo_atrae() -> None:
@@ -114,7 +120,7 @@ def test_mas_masa_acelera_menos_con_la_misma_carga() -> None:
     def empuje(spec: EnemySpec) -> Vector2:
         enemy = Enemy(spec, Vector2())
         vecino = Enemy(HEXAGON, Vector2(30, 0))
-        return Coulomb().acceleration(enemy, contexto([vecino]))
+        return Coulomb().acceleration(enemy, junto_a(enemy, vecino))
 
     liviano = empuje(SOLO_COULOMB)
     pesado = empuje(replace(SOLO_COULOMB, mass_per_line=10.0))
@@ -310,6 +316,6 @@ def test_coulomb_no_cambia_con_el_peligro() -> None:
     rapido = Enemy(SOLO_COULOMB, Vector2(), Danger(speed=2.0))
     normal = Enemy(SOLO_COULOMB, Vector2())
     coulomb = Coulomb()
-    assert coulomb.acceleration(rapido, contexto([vecino])) == coulomb.acceleration(
-        normal, contexto([vecino])
-    )
+    assert coulomb.acceleration(
+        rapido, junto_a(rapido, vecino)
+    ) == coulomb.acceleration(normal, junto_a(normal, vecino))

@@ -6,8 +6,16 @@ from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import Balance, RegenerateSpec
+from circlebh.balance import (
+    Balance,
+    BudgetPrice,
+    NestedShape,
+    PriceSpec,
+    RegenerateSpec,
+)
 from circlebh.world.actions import Deliver, check_actions, step_actions, steps_of
+from circlebh.world.boss import brood, crumble
+from circlebh.world.burst import Burst
 from circlebh.world.cards import (
     Loadout,
     Offer,
@@ -17,12 +25,14 @@ from circlebh.world.cards import (
     weapon_name,
 )
 from circlebh.world.clock import STEP
+from circlebh.world.context import WeaponContext
 from circlebh.world.critical_mass import (
     CriticalMass,
     check_critical_mass,
     heavy_direction,
 )
-from circlebh.world.director import Director, Purchase, body_weight
+from circlebh.world.danger import Danger
+from circlebh.world.director import Director, Purchase, bar_at, body_weight
 from circlebh.world.enemy import Enemy, check_masses
 from circlebh.world.enemy_bullets import EnemyBullet, bullet_hits_player, step_bullets
 from circlebh.world.events import (
@@ -33,6 +43,7 @@ from circlebh.world.events import (
     ExperienceDrop,
     LevelUp,
     PlayerDeath,
+    RingBroken,
     SectionStart,
     Spawn,
 )
@@ -40,6 +51,7 @@ from circlebh.world.experience import Orb, check_experience, level_cost, step_or
 from circlebh.world.figures import check_shapes
 from circlebh.world.merge import Merge, check_merge
 from circlebh.world.player import Player
+from circlebh.world.prices import PriceTab, check_prices
 from circlebh.world.regrowth import absorb
 from circlebh.world.spawning import (
     Queued,
@@ -70,7 +82,7 @@ class World:
         # El único azar de la partida (ADR 0005).
         self.rng = rng
         self.lethal = lethal
-        self.player = Player(balance.player)
+        self.player = Player(balance.player, balance.rings)
         self.enemies: list[Enemy] = []
         # Primero cada enemigo, después el tema que los usa: el error de un enemigo
         # nombra el campo exacto, y el del mazo, solo al enemigo.
@@ -95,13 +107,21 @@ class World:
         check_experience(balance.experience)
         check_weapons(balance)
         check_cards(balance)
+        check_prices(balance)
+        self.prices = PriceTab()
+        """Lo que cobraron las tarjetas sobre los enemigos."""
         self.arsenal: dict[str, ProjectileWeapon] = (
             {weapon_name(0): ProjectileWeapon(balance.weapon, 0)} if armed else {}
         )
         """Las armas del jugador, de `"f1"` a `"f4"`, en el orden en que llegaron. Parte
         con `f₁`, la función base (ADR 0033)."""
+        self.taken: dict[str, tuple[Offer, ...]] = {name: () for name in self.arsenal}
+        """Las tarjetas que tomó cada arma: con ellas se rearma desde la base (spec del
+        catálogo de mejoras, decisión 6)."""
         self.enemy_bullets: list[EnemyBullet] = []
         """Las balas de los enemigos. Atraviesan a los demás enemigos y matan al jugador."""
+        self.bursts: list[Burst] = []
+        """Los anillos que se están reventando."""
         self.game_over = False
         """Pasa a `True` cuando un enemigo o una bala enemiga toca al jugador, y no vuelve
         atrás. En ese paso, `events` trae el `PlayerDeath`."""
@@ -149,6 +169,16 @@ class World:
         """Pasos dados en el modo infinito: 0 si no llegaste. Se detiene al morir."""
         return self._endless_steps
 
+    def name_of(self, enemy: Enemy) -> str | None:
+        """La clave de `enemy` en el balance, o `None` si es una línea suelta: es un
+        pedazo de otro, con su propio radio."""
+        if enemy.stray:
+            return None
+        enemies = self.balance.enemies
+        return next(
+            (name for name, spec in enemies.items() if spec is enemy.spec), None
+        )
+
     @property
     def bodies(self) -> int:
         """Los cuerpos que cuentan para el tope del infinito: los vivos y los de la cola,
@@ -167,11 +197,26 @@ class World:
     def loadout(self) -> Loadout:
         """Lo que tiene el jugador, lo que una tarjeta puede cambiar."""
         return Loadout(
-            {name: weapon.spec for name, weapon in self.arsenal.items()},
-            self.player.spec,
-            self.rerolls,
-            self.banishes,
+            weapons={name: weapon.spec for name, weapon in self.arsenal.items()},
+            taken=dict(self.taken),
+            base=self.balance.weapon,
+            player=self.player.spec,
+            rerolls=self.rerolls,
+            banishes=self.banishes,
+            rings=self.player.rings,
+            burst=self.player.burst,
         )
+
+    @property
+    def danger(self) -> Danger:
+        """El peligro de este momento: el del tema por el de los precios (ADR 0037)."""
+        bar = bar_at(self._steps, self.balance.director.bpm)
+        return self.director.danger * self.prices.danger(bar)
+
+    @property
+    def bar_seconds(self) -> float:
+        """Cuánto dura un compás, en segundos."""
+        return 4 * 60 / self.balance.director.bpm
 
     @property
     def elapsed(self) -> float:
@@ -181,8 +226,9 @@ class World:
     def update(self, intent: Vector2) -> None:
         """Avanza un paso, con la intención de movimiento del jugador (largo 0 a 1).
 
-        El jugador se mueve primero, y las balas enemigas avanzan: si alguna lo cruzó en
-        este paso, lo mató. Después, las acciones de los enemigos miran dónde quedó, y las
+        Al empezar, todos los enemigos leen el peligro del paso (`danger`). El jugador se
+        mueve primero, y las balas enemigas avanzan: si alguna lo cruzó en este paso, lo
+        tocó. Después, las acciones de los enemigos miran dónde quedó, y las
         balas que disparan empiezan a moverse en el paso siguiente. El enjambre da su paso
         (`step_swarm`), y las armas golpean y disparan. Las líneas que donó un médico
         pasan a ser líneas sueltas, y los heridos absorben las que tocan: después de las
@@ -192,13 +238,13 @@ class World:
         experiencia. El director sabe si queda alguien de la oleada en curso, vivo o en
         la cola, y cuántos cuerpos cuentan para el tope del infinito. Fuera del
         infinito, los puntos van hacia el jugador, y los que lo tocan suben su
-        experiencia; en el infinito, se van sin recogerse. Lo que compró entra a la cola, y de ella aparecen hasta
-        `spawning.max_per_step`, con el peligro del director, que empiezan a moverse en
+        experiencia; en el infinito, se van sin recogerse. Lo que compró entra a la cola,
+        y de ella aparecen hasta `spawning.max_per_step`, que empiezan a moverse en
         el paso siguiente; mientras hay una fusión en curso, las estrellas de la cola se
         descartan. La fusión da su paso: puede juntar las estrellas o hacer nacer la gran
         estrella roja. Recién entonces se revisa el contacto: matar a uno en el mismo paso
-        en que te tocaría te salva. Si una bala o un enemigo lo toca, la partida termina;
-        desde ahí, `update` no hace nada.
+        en que te tocaría te salva. Si una bala o un enemigo lo toca, pierde un anillo o,
+        sin anillos, la partida termina; desde ahí, `update` no hace nada.
 
         `events` queda con lo que pasó en este paso: los avisos de ataque, los disparos
         y golpes de las armas, una muerte por cada enemigo que perdió su última línea,
@@ -215,6 +261,10 @@ class World:
         if self.game_over or self.hand:
             return
         self._steps += 1
+        danger = self.danger
+        self.director.price_sides = danger.sides / self.director.danger.sides
+        for enemy in self.enemies:
+            enemy.danger = danger
         self.player.step(intent)
         bullet = self.balance.enemy_bullet
         self.enemy_bullets = step_bullets(
@@ -235,6 +285,7 @@ class World:
             self.enemy_bullets,
             bullet,
             self._steps,
+            self.bar_seconds,
         )
         self.separations += step_swarm(
             self.enemies,
@@ -243,12 +294,27 @@ class World:
             self.player.spec.charge,
             self.balance.charges,
         )
+        for burst in self.bursts:
+            self.enemy_bullets = burst.step(self.enemies, self.enemy_bullets)
+        self.bursts = [burst for burst in self.bursts if not burst.done]
+        context = WeaponContext(
+            player_position=self.player.position,
+            player_velocity=self.player.velocity,
+            player_radius=self.player.radius,
+            player_speed=self.player.spec.speed,
+            enemies=self.enemies,
+            steps=self._steps,
+            bar_seconds=self.bar_seconds,
+            charges=self.balance.charges,
+        )
         for weapon in self.weapons:
-            self.events += weapon.update(self.player.position, self.enemies)
+            self.events += weapon.update(context)
         for event in self.events:
             if isinstance(event, Donate):
                 self._release(event)
         self._absorb()
+        for enemy in [enemy for enemy in self.enemies if enemy.standing]:
+            self._crumble(enemy)
         dead = [enemy for enemy in self.enemies if not enemy.alive]
         self.events += [Death(enemy) for enemy in dead]
         self.enemies = [enemy for enemy in self.enemies if enemy.alive]
@@ -272,7 +338,6 @@ class World:
             self.orbs = []
         else:
             self._collect()
-        danger = self.director.danger
         for item in self.queue.pop(self.balance.spawning.max_per_step):
             if not self.merge.allows(item.enemy):
                 continue
@@ -283,7 +348,7 @@ class World:
             self.events.append(Spawn(enemy))
         merged = self.merge.present
         self.enemies = self.merge.update(
-            self._steps, self.enemies, self.player.position
+            self._steps, self.enemies, self.player.position, self.player.radius
         )
         if self.merge.present is not None and self.merge.present is not merged:
             self.events.append(Spawn(self.merge.present))
@@ -301,10 +366,23 @@ class World:
         if not 0 <= index < len(self.hand):
             raise IndexError(f"no hay tarjeta {index} en una mano de {len(self.hand)}")
         offer = self.hand[index]
-        state = apply(offer, self.loadout, self.balance.cards, self.balance.weapon)
-        self._equip(state)
+        self.take(offer)
         self._chosen.append(CardChosen(offer))
         self._close_hand()
+
+    def take(self, offer: Offer) -> None:
+        """Aplica `offer`, con su precio, sin pasar por la mano: no cuenta niveles ni
+        emite eventos. La usan `choose` y los escenarios que parten con tarjetas
+        puestas."""
+        self._equip(apply(offer, self.loadout, self.balance.cards))
+        self._charge(self.balance.cards[offer.card].price)
+
+    def _charge(self, price: PriceSpec) -> None:
+        """Cobra `price`: el presupuesto, al director; lo demás, a los enemigos."""
+        if isinstance(price, BudgetPrice):
+            self.director.budget_factor *= price.factor
+            return
+        self.prices.add(price, bar_at(self._steps, self.balance.director.bpm))
 
     def reroll(self) -> None:
         """Cambia la mano entera por otra, si hay mano y te quedan usos."""
@@ -366,13 +444,20 @@ class World:
                 self.arsenal[name].spec = spec
             else:
                 self.arsenal[name] = ProjectileWeapon(spec, len(self.arsenal))
+        self.taken = dict(state.taken)
         self.player.spec = state.player
+        self.player.rings = state.rings
+        self.player.burst = state.burst
         self.rerolls = state.rerolls
         self.banishes = state.banishes
 
     def _check_death(self, shot: EnemyBullet | None) -> None:
-        """Termina la partida si una bala lo tocó al empezar el paso o si un enemigo lo
-        toca ahora."""
+        """Si una bala lo tocó al empezar el paso o un enemigo lo toca ahora, rompe su
+        anillo de afuera o, sin anillos, termina la partida. Invulnerable, nada lo toca.
+
+        El anillo roto revienta si tiene la tarjeta (#108)."""
+        if self.player.invulnerable:
+            return
         cause: Enemy | EnemyBullet | None = shot
         if cause is None:
             cause = next(
@@ -383,9 +468,19 @@ class World:
                 ),
                 None,
             )
-        if cause is not None:
+        if cause is None:
+            return
+        player = self.player
+        if player.rings == 0:
             self.game_over = True
             self.events.append(PlayerDeath(cause))
+            return
+        if player.burst > 0:
+            self.bursts.append(
+                Burst(player.position, player.radius, self.balance.burst, player.burst)
+            )
+        player.break_ring()
+        self.events.append(RingBroken(player.rings, cause))
 
     def _release(self, event: Donate) -> None:
         """Convierte la línea que donó el médico en una línea suelta, donde estaba, con
@@ -406,6 +501,31 @@ class World:
                 action.patient, action.donor = event.patient, event.enemy
         self.enemies.append(stray)
         self.events.append(Spawn(stray))
+
+    def _crumble(self, boss: Enemy) -> None:
+        """Quiebra las capas del jefe que ya no se sostienen (ADR 0036). Las líneas que
+        caen quedan apagándose, y sale la cría de cada capa, que es parte de su oleada:
+        nace en este paso, sin pasar por la cola."""
+        shape = boss.spec.shape
+        assert isinstance(shape, NestedShape)
+        for event in crumble(boss):
+            self.events.append(event)
+            self.ghosts += [(line, self._steps) for line in event.lines]
+            layer = shape.layers[event.layer]
+            if not layer.brood:
+                continue
+            children = brood(
+                boss,
+                self.balance.enemies[layer.brood],
+                layer.count,
+                self.player.position,
+                self.player.radius,
+                self.balance.charges.core_reach,
+            )
+            for child in children:
+                child.wave = boss.wave
+            self.enemies += children
+            self.events += [Spawn(child) for child in children]
 
     def _split(self, enemy: Enemy) -> None:
         """Si `enemy` se parte al morir, suma sus fragmentos. Nacen en este paso, sin

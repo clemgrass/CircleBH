@@ -7,34 +7,60 @@ decisiones 8, 9 y 11).
 - **La elegida** se marca con el color intermedio de la luz (ADR 0031).
 - **El juego detrás** queda oscuro, con `dt = 0` en una esquina.
 
-Las letras son de Tektur (OFL 1.1), que viaja completa dentro del paquete: trae `∫`, `n̂`
-y los subíndices de las fórmulas. Los tamaños van en unidades del plano, así que
-escalan con la cámara.
+Los tamaños van en unidades del plano, así que escalan con la cámara.
 """
 
-import io
 import math
+import re
 from dataclasses import dataclass
-from functools import cache, lru_cache
-from importlib import resources
 
 import pygame
 from pygame.math import Vector2
 
 from circlebh.balance import (
+    AdvanceTerm,
+    BounceHit,
+    BurstEnd,
     CardSpec,
-    KnobChange,
+    CentroidAim,
+    ChainHit,
+    ChargeTerm,
+    DragTerm,
+    FanSpread,
+    FollowAnchor,
+    HarmonicTerm,
+    LastHitOrigin,
+    MirrorCopy,
+    MotionCadence,
     NewWeaponChange,
+    OrbitHit,
+    ParallelCopy,
+    PierceHit,
     PlayerChange,
     PlayerSpec,
+    PursuitTerm,
+    PushHit,
+    RankedAim,
+    RefractHit,
+    ReturnEnd,
+    RhythmCadence,
+    RotatedSpread,
+    SectorsSpread,
+    SpinTerm,
+    SplitHit,
+    StepAim,
     WeaponSpec,
+    WrapEnd,
 )
 from circlebh.datafile import Json, dump
 from circlebh.render.palette import Palette
+from circlebh.render.text import font, number
 from circlebh.viewport import Viewport
+from circlebh.world.birth import copy_variants, shot_interval, spread_directions
 from circlebh.world.cards import Loadout, apply
 from circlebh.world.game import World
-from circlebh.world.terms import advance_at, projectile_offset
+from circlebh.world.prices import price_text
+from circlebh.world.terms import offset_at
 
 CARD_SIZE = (300.0, 420.0)
 """El ancho y el alto de una tarjeta, en unidades del plano."""
@@ -49,9 +75,6 @@ SHADE_ALPHA = 190
 LIFT = 0.15
 """Cuánto se corre la tarjeta hacia su lado al darse vuelta, como fracción de su alto:
 así se ve si gira hacia arriba o hacia abajo."""
-FONT_SIZES = 16
-"""Cuántos tamaños de letra se guardan: la mano usa seis, y al cambiar el tamaño de la
-ventana, los de antes se sueltan."""
 TEXT_FIT = 0.86
 """Lo más ancho que puede ser un texto, como fracción del ancho de la tarjeta."""
 PREVIEW_SECONDS = 8.0
@@ -60,6 +83,7 @@ PREVIEW_SECONDS = 8.0
 FAMILY_NAMES = {
     "knob": "PERILLA",
     "term": "SUMA",
+    "rule": "REGLA",
     "operator": "OPERADOR",
     "weapon": "ARMA NUEVA",
     "player": "JUGADOR",
@@ -67,21 +91,55 @@ FAMILY_NAMES = {
 """El tipo que muestra la tarjeta arriba, por su `family`."""
 
 SYMBOLS = {
-    "advance.coefficient": "v",
-    "cooldown": "cooldown",
+    "path.advance.coefficients[0]": "c₀",
+    "path.advance.coefficients[1]": "v",
+    "path.advance.coefficients[2]": "c₂",
+    "path.harmonic.amplitude": "A",
+    "path.spin.omega": "Ω",
+    "path.pursuit.turn": "ωmáx",
+    "path.charge.charge": "q",
+    "birth.aim.radius": "ρ",
+    "birth.cadence.hits": "k",
+    "birth.cadence.seconds": "cooldown",
+    "birth.copies.parallel.distance": "d",
+    "birth.spread.count": "n",
+    "birth.spread.width": "α",
+    "hit.bounce.count": "rebotes",
+    "hit.chain.count": "saltos",
+    "hit.chain.radius": "ρ",
+    "hit.orbit.seconds": "T",
+    "hit.pierce.count": "atraviesa",
+    "hit.push.strength": "μ",
+    "hit.refract.count": "refracciones",
+    "hit.split.count": "m",
+    "hit.split.depth": "divisiones",
+    "end.count": "al final",
     "reach": "alcance",
-    "spin": "Ω",
+    "lifetime": "duración",
     "tau": "τ",
-    "copies": "n",
+    "payload.growth": "crece",
+    "payload.lines": "líneas",
+    "trail.gap": "Δ",
+    "trail.lifetime": "L",
     "speed": "speed",
     "radius": "r",
     "charge": "q",
     "rerolls": "rerolls",
     "banishes": "banishes",
+    "rings": "anillos",
+    "burst": "reventón",
 }
 """Cómo se escribe cada campo en el reverso. Uno que no está aquí va con su ruta."""
 
-UNITS = {"cooldown": " s", "tau": " s", "spin": " rad/s"}
+UNITS = {
+    "birth.cadence.seconds": " s",
+    "hit.orbit.seconds": " s",
+    "lifetime": " s",
+    "payload.growth": "/s",
+    "tau": " s",
+    "trail.gap": " s",
+    "trail.lifetime": " s",
+}
 """Las unidades que se escriben después del valor."""
 
 PLAYER_FORMULAS = {
@@ -90,6 +148,8 @@ PLAYER_FORMULAS = {
     "charge": "F = k·q·Q / d²",
     "rerolls": "cambiar la mano entera",
     "banishes": "sacar una tarjeta",
+    "rings": "r(i) = r₀ + i·Δ",
+    "burst": "r(t) = r₀ + v·t",
 }
 """La fórmula del reverso de una tarjeta del jugador, por el campo que cambia."""
 
@@ -110,12 +170,18 @@ class CardView:
     spec: CardSpec
     weapon: WeaponSpec | None
     """El arma como quedaría con la tarjeta puesta, o `None` en las del jugador."""
+    before: WeaponSpec | None
+    """El arma como está ahora, o `None` si no la tienes."""
     label: str
     """A qué arma va, como `f₂` (ADR 0033). `""` en las del jugador."""
     player: PlayerSpec
     """El jugador como quedaría."""
+    rings: tuple[float, ...]
+    """El radio de cada anillo que tendría."""
     changes: tuple[Change, ...]
     """Lo que cambia, para el reverso."""
+    bar_seconds: float
+    """Cuánto dura un compás: la miniatura del arma al ritmo dispara con él."""
 
 
 @dataclass(frozen=True)
@@ -149,20 +215,29 @@ class HandPose:
 def card_views(world: World) -> list[CardView]:
     """Lo que muestra cada tarjeta de la mano de `world`, con la tarjeta puesta."""
     before = world.loadout
+    spacing = world.balance.rings.spacing
+    bar = 4 * 60 / world.balance.director.bpm
     views = []
     for offer in world.hand:
         spec = world.balance.cards[offer.card]
-        after = apply(offer, before, world.balance.cards, world.balance.weapon)
+        after = apply(offer, before, world.balance.cards)
+        rings = tuple(
+            after.player.radius + i * spacing for i in range(1, after.rings + 1)
+        )
         if isinstance(spec.change, PlayerChange):
             changes = _diff(_player_numbers(before), _player_numbers(after))
-            views.append(CardView(spec, None, "", after.player, changes))
+            views.append(
+                CardView(spec, None, None, "", after.player, rings, changes, bar)
+            )
             continue
         weapon = after.weapons[offer.weapon]
         old = before.weapons.get(offer.weapon)
         changes = () if old is None else _diff(dump(old), dump(weapon))
         # "f2" se lee `f₂`.
         label = offer.weapon.translate(SUBSCRIPTS)
-        views.append(CardView(spec, weapon, label, after.player, changes))
+        views.append(
+            CardView(spec, weapon, old, label, after.player, rings, changes, bar)
+        )
     return views
 
 
@@ -262,33 +337,118 @@ def _draw_front(
     pad = viewport.width(20)
     box = pygame.Rect(pad, round(h * 0.5), w - 2 * pad, round(h * 0.44))
     if view.weapon is not None:
-        _draw_weapon_preview(surface, box, view.weapon, viewport, time, palette)
+        _draw_weapon_preview(
+            surface, box, view.weapon, viewport, time, palette, view.bar_seconds
+        )
         label = font(viewport.width(22)).render(view.label, True, fg)
         surface.blit(label, box.topleft)
     else:
-        _draw_player_preview(surface, box, view.player, viewport, time, palette)
+        _draw_player_preview(surface, box, view, viewport, time, palette)
 
 
 def _draw_back(
     surface: pygame.Surface, view: CardView, viewport: Viewport, palette: Palette
 ) -> None:
-    """La fórmula, lo que cambia (lo viejo tachado y lo nuevo subrayado) y el precio."""
+    """La fórmula y lo que hace el arma en cada momento, los números que cambian (el viejo
+    tachado) y el precio. Lo nuevo va subrayado."""
     fg = palette.foreground
     _centered(surface, FAMILY_NAMES[view.spec.family], 16, 0.08, viewport, fg)
+    old: set[str] = set()
     match view.spec.change:
         case PlayerChange(field=field):
-            formula = PLAYER_FORMULAS[field]
-        case KnobChange() | NewWeaponChange():
+            texts = [(PLAYER_FORMULAS[field], 20)]
+            old = {_core(piece) for piece in _pieces(PLAYER_FORMULAS[field])}
+        case _:
             assert view.weapon is not None
-            formula = weapon_formula(view.weapon, view.label)
-    _centered(surface, formula, 20, 0.24, viewport, fg)
-    y = 0.42
+            texts = _weapon_texts(view.weapon, view.label)
+            # Un arma nueva es nueva entera: subrayarla no diría nada.
+            for text, _ in _weapon_texts(view.before or view.weapon, view.label):
+                old |= {_core(piece) for piece in _pieces(text)}
+    fit = surface.get_width() * TEXT_FIT
+    rows = [
+        (row, size)
+        for text, size in texts
+        for row in _wrapped(_pieces(text), font(viewport.width(size)), fit)
+    ]
+    # Con un arma muy compuesta, las líneas se achican para no pisar el precio.
+    squeeze = min(1.0, 0.64 / (0.06 * (len(rows) + 2 * len(view.changes))))
+    step = 0.06 * squeeze
+    y = 0.18
+    for row, size in rows:
+        _draw_row(surface, row, size * squeeze, old, y, viewport, palette)
+        y += step
+    y += step / 2
+    if squeeze == 1.0:
+        # Con espacio de sobra, los números quedan siempre a la misma altura.
+        y = max(0.42, y)
     for change in view.changes:
         _draw_change(surface, change, y, viewport, palette)
-        y += 0.11
+        y += min(0.11, 2 * step)
     if isinstance(view.spec.change, NewWeaponChange):
         _centered(surface, "un arma más", 18, y, viewport, fg)
-    _centered(surface, "precio: ninguno", 16, 0.88, viewport, fg)
+    _centered(surface, price_text(view.spec.price), 16, 0.88, viewport, fg)
+
+
+def _weapon_texts(spec: WeaponSpec, name: str) -> list[tuple[str, int]]:
+    """La fórmula de `spec` y una línea por cada momento que no es el del punto, cada
+    una con el tamaño de su letra."""
+    notes = (birth_formula(spec), path_notes(spec), hit_notes(spec), end_notes(spec))
+    return [(weapon_formula(spec, name), 20)] + [(note, 15) for note in notes if note]
+
+
+def _pieces(text: str) -> list[str]:
+    """`text` partido antes de cada `+` y de cada `·` entre espacios, que es donde se
+    puede cortar una línea. La fase de un `sin(k₁t + φ₁)` no se separa."""
+    return re.split(r" (?=\+ (?!φ)|· )", text)
+
+
+def _core(piece: str) -> str:
+    """Lo que dice una pieza sin sus signos: el mismo término es el mismo aunque se sume
+    otro a su lado y cambien los paréntesis."""
+    bare = re.sub(r"^[+·] |^\w+: |·û|·n̂|[()\[\]]", "", piece)
+    return bare.strip()
+
+
+def _wrapped(
+    pieces: list[str], letters: pygame.font.Font, fit: float
+) -> list[list[str]]:
+    """Las piezas en líneas que caben en `fit` píxeles, llenando cada una. Una línea puede
+    partir con `+`, pero no con el `·` que separa dos notas."""
+    rows: list[list[str]] = [[]]
+    for piece in pieces:
+        if rows[-1] and letters.size(" ".join([*rows[-1], piece]))[0] > fit:
+            rows.append([piece.removeprefix("· ")])
+        else:
+            rows[-1].append(piece)
+    return rows
+
+
+def _draw_row(
+    surface: pygame.Surface,
+    pieces: list[str],
+    size: float,
+    old: set[str],
+    height: float,
+    viewport: Viewport,
+    palette: Palette,
+) -> None:
+    """Una línea del reverso, centrada, con las piezas que no están en `old`
+    subrayadas. Si una sola pieza no cabe, la línea se achica."""
+    letters = font(viewport.width(size))
+    fg = palette.foreground
+    row = letters.render(" ".join(pieces), True, fg)
+    under = row.get_height() * 0.92
+    for index, piece in enumerate(pieces):
+        if _core(piece) in old:
+            continue
+        left = letters.size("".join(p + " " for p in pieces[:index]))[0]
+        right = left + letters.size(piece)[0]
+        pygame.draw.line(row, fg, (left, under), (right, under), viewport.width(1.5))
+    fit = surface.get_width() * TEXT_FIT
+    if row.get_width() > fit:
+        row = pygame.transform.smoothscale_by(row, fit / row.get_width())
+    x = (surface.get_width() - row.get_width()) / 2
+    surface.blit(row, (x, surface.get_height() * height - row.get_height() / 2))
 
 
 def _draw_change(
@@ -334,35 +494,67 @@ def _draw_weapon_preview(
     viewport: Viewport,
     time: float,
     palette: Palette,
+    bar_seconds: float,
 ) -> None:
-    """El arma disparando sola hacia la derecha, sin enemigos, con los mismos términos
-    que en el plano (`world/terms.py`). El alcance llena la caja."""
-    origin = Vector2(box.left + viewport.width(8), box.centery)
-    scale = (box.width - viewport.width(16)) / spec.reach
+    """El arma disparando sola, sin enemigos, con el mismo camino, reparto y copias que
+    en el plano (`world/birth.py` y `world/terms.py`). Si dispara solo hacia adelante,
+    nace a la izquierda y el alcance llena la caja; si dispara a la vuelta, nace al
+    centro. Los sectores se dibujan como si cada uno tuviera su enemigo."""
+    directions = _preview_directions(spec)
+    surround = isinstance(spec.birth.aim, StepAim) or any(u.x < 0 for u in directions)
+    if surround:
+        origin = Vector2(box.center)
+        scale = (min(box.width, box.height) / 2 - viewport.width(8)) / spec.reach
+    else:
+        origin = Vector2(box.left + viewport.width(8), box.centery)
+        scale = (box.width - viewport.width(16)) / spec.reach
     dot = max(2, viewport.width(3))
     pygame.draw.circle(surface, palette.foreground, origin, max(3, viewport.width(6)))
-    shot = math.floor(time / spec.cooldown)
+    interval = shot_interval(spec.birth.cadence, bar_seconds)
+    step = spec.birth.aim.angle if isinstance(spec.birth.aim, StepAim) else 0.0
+    variants = copy_variants(spec.birth.copies)
+    shot = math.floor(time / interval)
     for k in range(shot, -1, -1):
-        age = time - k * spec.cooldown
-        if age > PREVIEW_SECONDS or advance_at(spec, age) >= spec.reach:
+        age = time - k * interval
+        lifetime_over = spec.lifetime > 0 and age >= spec.lifetime
+        if age > PREVIEW_SECONDS or lifetime_over:
             break
-        offset = projectile_offset(spec, age)
-        # La Y del plano va hacia arriba; la de la pantalla, hacia abajo.
-        point = origin + Vector2(offset.x, -offset.y) * scale
-        if box.collidepoint(point):
-            pygame.draw.circle(surface, palette.foreground, point, dot)
+        offset = offset_at(spec, age)
+        if offset.length() >= spec.reach:
+            continue
+        for u in directions:
+            turned = u.rotate_rad(step * k)
+            normal = Vector2(-turned.y, turned.x)
+            for shift, mirrored in variants:
+                y = -offset.y if mirrored else offset.y
+                local = turned * offset.x + normal * (y + shift)
+                # La Y del plano va hacia arriba; la de la pantalla, hacia abajo.
+                point = origin + Vector2(local.x, -local.y) * scale
+                if box.collidepoint(point):
+                    pygame.draw.circle(surface, palette.foreground, point, dot)
+
+
+def _preview_directions(spec: WeaponSpec) -> list[Vector2]:
+    """Las direcciones de un disparo hacia `+x`, sin enemigos. Los sectores, como si
+    cada uno tuviera un enemigo en su centro."""
+    spread = spec.birth.spread
+    if isinstance(spread, SectorsSpread):
+        n = max(1, spread.count)
+        return [Vector2(1, 0).rotate_rad(math.tau * j / n) for j in range(n)]
+    return spread_directions(spec, Vector2(1, 0), 0, Vector2(), [])
 
 
 def _draw_player_preview(
     surface: pygame.Surface,
     box: pygame.Rect,
-    player: PlayerSpec,
+    view: CardView,
     viewport: Viewport,
     time: float,
     palette: Palette,
 ) -> None:
-    """El jugador como quedaría: va y vuelve a su rapidez, con su radio, y tres puntos
-    de experiencia caen hacia él tanto más rápido cuanto más carga tiene."""
+    """El jugador como quedaría: va y vuelve a su rapidez, con su radio y sus anillos, y
+    tres puntos de experiencia caen hacia él tanto más rápido cuanto más carga tiene."""
+    player = view.player
     units = box.width / 400
     """Píxeles por unidad del plano dentro de la caja: la caja mide 400 de ancho."""
     span = 150.0
@@ -372,6 +564,9 @@ def _draw_player_preview(
     x = span * (4 * abs(phase - 0.5) - 1)
     center = Vector2(box.centerx + x * units, box.centery)
     pygame.draw.circle(surface, palette.foreground, center, player.radius * units)
+    for radius in view.rings:
+        width = viewport.width(1.5)
+        pygame.draw.circle(surface, palette.foreground, center, radius * units, width)
     pull = abs(player.charge) / 14 * 0.5
     fall = (time * pull) % 1
     for corner in (box.topleft, box.topright, box.bottomleft):
@@ -381,51 +576,154 @@ def _draw_player_preview(
 
 
 def weapon_formula(spec: WeaponSpec, name: str) -> str:
-    """La fórmula del arma `name`, como `f₂(t) = p₀ + v·t·û`, escrita desde sus
-    términos (ADR 0029 y 0033)."""
-    advance = ""
-    if spec.advance.coefficient:
-        advance = ("v·τ", "v·t", "v·t²/2τ")[spec.advance.degree]
-    waves = " + ".join(
-        f"A{_sub(i)}·sin(k{_sub(i)}t + φ{_sub(i)})"
-        for i in range(1, len(spec.harmonics) + 1)
-    )
-    if spec.frame == "polar":
-        radius = " + ".join(term for term in (advance, waves) if term) or "0"
-        return f"{name}(t) = p₀ + ({radius})·(cos Ωt, sin Ωt)"
-    terms = [f"{advance}·û"] if advance else []
-    if waves:
-        terms.append(f"({waves})·n̂")
-    return f"{name}(t) = p₀ + " + " + ".join(terms) if terms else f"{name}(t) = p₀"
+    """La fórmula del arma `name`, como `f₂(t) = p₀ + v·t·û`, escrita desde los
+    términos de su camino (ADR 0034): los de `û` y los de `n̂`, cada grupo sumado, y
+    girados con `R(Ωt)` si hay giro. Con el ancla en ti, el origen es `@(t)`."""
+    axes = {"along": "û", "normal": "n̂"}
+    waves = iter(range(1, len(spec.path) + 1))
+    labels = {
+        id(term): next(waves) for term in spec.path if isinstance(term, HarmonicTerm)
+    }
+    terms = []
+    for axis, unit in axes.items():
+        parts: list[str] = []
+        for term in spec.path:
+            match term:
+                case AdvanceTerm(axis=a, coefficients=coefficients) if a == axis:
+                    parts += [_monomial(i) for i, c in enumerate(coefficients) if c]
+                case HarmonicTerm(axis=a) if a == axis:
+                    i = _sub(labels[id(term)])
+                    parts.append(f"A{i}·sin(k{i}t + φ{i})")
+        if len(parts) == 1:
+            terms.append(f"{parts[0]}·{unit}")
+        elif parts:
+            terms.append(f"({' + '.join(parts)})·{unit}")
+    start = "@(t)" if isinstance(spec.anchor, FollowAnchor) else "p₀"
+    if not terms:
+        return f"{name}(t) = {start}"
+    body = " + ".join(terms)
+    if any(isinstance(term, SpinTerm) for term in spec.path):
+        body = f"R(Ωt)·[{body}]"
+    return f"{name}(t) = {start} + {body}"
 
 
-def number(value: float) -> str:
-    """Un número para leer: tres cifras, coma decimal y el signo menos de verdad."""
-    if isinstance(value, int):
-        text = str(value)
-    elif abs(value) >= 100:
-        text = f"{value:.0f}"
-    else:
-        text = f"{value:.3g}"
-    return text.replace(".", ",").replace("-", "−")
+def end_notes(spec: WeaponSpec) -> str:
+    """Qué hace el arma al terminar, en una línea: `Termina: estalla en 5`. Vacío si
+    desaparece (con su fundido) y no tiene duración."""
+    parts: list[str] = []
+    match spec.end:
+        case BurstEnd(count=m):
+            parts.append(f"estalla en {m}")
+        case ReturnEnd():
+            parts.append("vuelve a ti")
+        case WrapEnd(count=w):
+            parts.append(f"reaparece {w} " + ("vez" if w == 1 else "veces"))
+    if spec.lifetime > 0:
+        parts.append(f"dura {number(spec.lifetime)} s")
+    return "Termina: " + " · ".join(parts) if parts else ""
 
 
-def font(size: int) -> pygame.font.Font:
-    """Tektur en `size` píxeles."""
-    return _font(max(1, size))
+def hit_notes(spec: WeaponSpec) -> str:
+    """Qué hace el arma al pegar, en una línea y en el orden fijo del ADR 0034:
+    `Pega: empuja · atraviesa 1 · divide en 3`. Vacío si muere al pegar y quita una."""
+    parts: list[str] = []
+    for reaction in spec.hit:
+        match reaction:
+            case PushHit():
+                parts.append("empuja")
+            case PierceHit(count=n):
+                parts.append(f"atraviesa {n}")
+            case BounceHit(count=n):
+                parts.append(f"rebota {n}")
+            case RefractHit(count=n, eta=eta):
+                parts.append(f"refracta {n}, η = {number(eta)}")
+            case ChainHit(count=n):
+                parts.append(f"salta {n}")
+            case OrbitHit(seconds=seconds):
+                parts.append(f"orbita {number(seconds)} s")
+            case SplitHit(count=m, depth=d):
+                parts.append(f"divide en {m}" + (f", {d} veces" if d > 1 else ""))
+    if spec.payload.lines > 1:
+        parts.append(f"quita {spec.payload.lines} líneas")
+    return "Pega: " + " · ".join(parts) if parts else ""
 
 
-@lru_cache(maxsize=FONT_SIZES)
-def _font(size: int) -> pygame.font.Font:
-    # Cada fuente lee su propio archivo en memoria: pygame lo sigue leyendo mientras
-    # la fuente vive. Con tope: al arrastrar la ventana, cada alto pediría otra.
-    return pygame.font.Font(io.BytesIO(_font_file()), size)
+def path_notes(spec: WeaponSpec) -> str:
+    """Lo que el camino hace además de su fórmula, en una línea: el roce, la
+    persecución y la carga. Vacío si no hace nada de eso."""
+    notes = {
+        DragTerm: "con roce",
+        PursuitTerm: "persigue",
+        ChargeTerm: "siente cargas",
+    }
+    found = [
+        text
+        for cls, text in notes.items()
+        if any(isinstance(t, cls) for t in spec.path)
+    ]
+    if spec.trail.gap > 0:
+        found.append(f"rastro cada {number(spec.trail.gap)} s")
+    if spec.payload.growth > 0:
+        found.append(f"crece {number(spec.payload.growth)}/s")
+    return "Viaja: " + " · ".join(found) if found else ""
 
 
-@cache
-def _font_file() -> bytes:
-    """El archivo de Tektur, leído del paquete con `importlib.resources`."""
-    return resources.files("circlebh").joinpath("fonts/Tektur.ttf").read_bytes()
+def birth_formula(spec: WeaponSpec) -> str:
+    """Cómo nace el arma, en una línea, con solo lo que no es el punto de la base:
+    `Nace: C₃ · ψ = 137,5° · ± 12·n̂`. Vacío si nace como el punto. Tektur no trae
+    `ₙ` ni `‖`: los números van como subíndices de cifras."""
+    birth = spec.birth
+    parts: list[str] = []
+    match birth.aim:
+        case RankedAim(order=order) if order != "nearest":
+            parts.append(ORDER_NAMES[order])
+        case StepAim(angle=angle):
+            parts.append(f"ψ = {number(math.degrees(angle))}°")
+        case CentroidAim(radius=radius):
+            parts.append(f"centro de masa, ρ = {number(radius)}")
+    match birth.cadence:
+        case RhythmCadence(hits=hits):
+            parts.append(f"E({hits}, 16)")
+        case MotionCadence(rate=rate):
+            sign = "+" if rate >= 0 else "−"
+            parts.append(f"cooldown·(1 {sign} {number(abs(rate))}·s)")
+    if isinstance(birth.origin, LastHitOrigin):
+        parts.append("nace en el último golpe")
+    match birth.spread:
+        case RotatedSpread(count=n):
+            parts.append(f"C{_sub(n)}")
+        case SectorsSpread(count=n):
+            parts.append(f"C{_sub(n)} por sectores")
+        case FanSpread(count=n):
+            parts.append(f"abanico de {n}")
+    for copy in birth.copies:
+        match copy:
+            case ParallelCopy(distance=d):
+                parts.append(f"± {number(d)}·n̂")
+            case MirrorCopy():
+                parts.append("reflejo")
+    return "Nace: " + " · ".join(parts) if parts else ""
+
+
+ORDER_NAMES = {
+    "farthest": "al más lejano",
+    "most_lines": "al de más líneas",
+    "threat": "al más peligroso",
+}
+"""Cómo se lee cada orden del objetivo (N8)."""
+
+
+SUPERSCRIPTS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
+"""Las cifras como superíndices, para `str.translate`."""
+
+
+def _monomial(i: int) -> str:
+    """El término `i` de un avance: `c₀`, `v·t` y `cᵢ·tⁱ`."""
+    if i == 0:
+        return "c₀"
+    if i == 1:
+        return "v·t"
+    return f"c{_sub(i)}·t{str(i).translate(SUPERSCRIPTS)}"
 
 
 def _centered(
@@ -451,7 +749,12 @@ def _player_numbers(state: Loadout) -> dict[str, Json]:
     """Los números del jugador que una tarjeta puede cambiar, con sus usos."""
     numbers = dump(state.player)
     assert isinstance(numbers, dict)
-    return numbers | {"rerolls": state.rerolls, "banishes": state.banishes}
+    return numbers | {
+        "rerolls": state.rerolls,
+        "banishes": state.banishes,
+        "rings": state.rings,
+        "burst": state.burst,
+    }
 
 
 def _diff(old: Json, new: Json) -> tuple[Change, ...]:
@@ -466,20 +769,39 @@ def _diff(old: Json, new: Json) -> tuple[Change, ...]:
         ):
             continue
         assert isinstance(was, int | float) and isinstance(value, int | float)
-        unit = UNITS.get(path, "")
-        changes.append(
-            Change(SYMBOLS.get(path, path), number(was) + unit, number(value) + unit)
-        )
+        # `path.harmonic#2.amplitude` es el `A₂` de la fórmula.
+        plain, repeated = re.subn(r"#\d+", "", path)
+        order = _sub(int(path.split("#")[1].split(".")[0])) if repeated else ""
+        if plain == "path.harmonic.amplitude" and not repeated:
+            order = _sub(1)
+        unit = UNITS.get(plain, "")
+        name = SYMBOLS.get(plain, plain) + order
+        changes.append(Change(name, number(was) + unit, number(value) + unit))
     return tuple(changes)
 
 
 def _flatten(data: Json, prefix: str) -> dict[str, Json]:
-    """`{"advance": {"coefficient": 300}}` → `{"advance.coefficient": 300}`."""
-    if not isinstance(data, dict):
-        return {prefix: data}
+    """`{"birth": {"cadence": {"seconds": 0.6}}}` → `{"birth.cadence.seconds": 0.6}`.
+
+    Un elemento de una lista va por su `kind`, y un número de una lista, por su índice:
+    `path.advance.coefficients[1]`. Dos elementos del mismo `kind` llevan su número de
+    orden: `path.harmonic#2.amplitude`."""
     flat: dict[str, Json] = {}
-    for key, value in data.items():
-        flat |= _flatten(value, f"{prefix}.{key}" if prefix else key)
+    if isinstance(data, dict):
+        for key, value in data.items():
+            flat |= _flatten(value, f"{prefix}.{key}" if prefix else key)
+    elif isinstance(data, list):
+        seen: dict[str, int] = {}
+        for index, item in enumerate(data):
+            if isinstance(item, dict) and isinstance(item.get("kind"), str):
+                kind = str(item["kind"])
+                seen[kind] = seen.get(kind, 0) + 1
+                name = kind if seen[kind] == 1 else f"{kind}#{seen[kind]}"
+                flat |= _flatten(item, f"{prefix}.{name}")
+            else:
+                flat |= _flatten(item, f"{prefix}[{index}]")
+    else:
+        flat[prefix] = data
     return flat
 
 

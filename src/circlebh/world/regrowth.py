@@ -43,8 +43,7 @@ def absorb(enemies: Sequence[Enemy], step: int) -> tuple[list[Event], list[Enemy
                     patient.radius,
                 )
             ):
-                missing = set(range(patient.spec.shape.line_count)) - set(patient.edges)
-                k = min(missing)
+                k = min(patient.missing)
                 patient.restore_edge(k, step)
                 events.append(Regrow(patient, k))
                 absorbed.append(stray)

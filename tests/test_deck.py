@@ -14,7 +14,13 @@ import pytest
 from circlebh.audio.deck import FADE_IN, FADE_OUT, PREFILL, Deck
 from circlebh.audio.harmony import Variation
 from circlebh.audio.sequencer import SAMPLES_PER_STEP
-from circlebh.world.clock import STEP, slowdown_rate, slowdown_steps
+from circlebh.world.clock import (
+    STEP,
+    resume_rate,
+    resume_steps,
+    slowdown_rate,
+    slowdown_steps,
+)
 
 RAMPA = 32000
 ARMONIA = (Variation(transpose=0, first_chord=0), 0)
@@ -156,3 +162,40 @@ def test_tema_que_se_acaba_no_repite_muestras() -> None:
     sonido = [x for x in izquierda if x]
     assert sonido == sorted(set(sonido))
     assert izquierda[-1] == 0
+
+
+def test_el_arranque_gasta_lo_producido() -> None:
+    # #124: al volver de la mano, el tema acelera con el mundo. Se lee lo mismo que
+    # llega, así que ni se corta ni se junta.
+    total = 30
+    deck = Deck()
+    deck.feed(deque([rampa(0, PREFILL)]))
+    producidas = PREFILL
+    tocar(deck, 1)
+    tocar(deck, ENTRA, 0.0, mano=True)
+    antes = deck.buffered
+    dados = 0
+    for j in range(1, total + 1):
+        while resume_steps(j, total) > dados:
+            deck.feed(deque([rampa(producidas, SAMPLES_PER_STEP)]))
+            producidas += SAMPLES_PER_STEP
+            dados += 1
+        deck.step(resume_rate(j, total), False, ARMONIA)
+    assert dados == total // 2
+    assert abs(deck.buffered - antes) < SAMPLES_PER_STEP
+
+
+def test_el_arranque_no_repite_ni_salta_muestras() -> None:
+    # Con el tema solo, la rampa que sale tiene que crecer siempre, cada vez más rápido.
+    total = 30
+    deck = Deck()
+    deck.feed(deque([rampa(0, PREFILL + 100 * SAMPLES_PER_STEP)]))
+    tocar(deck, 8)
+    salida(deck)
+    for j in range(1, total + 1):
+        deck.step(resume_rate(j, total), False, ARMONIA)
+    izquierda = list(salida(deck)[::2])
+    saltos = [b - a for a, b in itertools.pairwise(izquierda)]
+    assert all(0 <= salto <= 1 for salto in saltos)
+    medio = len(saltos) // 2
+    assert sum(saltos[medio:]) > sum(saltos[:medio])

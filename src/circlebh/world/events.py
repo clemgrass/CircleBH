@@ -42,6 +42,16 @@ class Death:
 
 
 @dataclass(frozen=True)
+class LayerBroken:
+    """La capa `layer` de `enemy`, un jefe, ya no se sostuvo y se quebró. `lines` son las
+    líneas que cayeron juntas, en el plano (ADR 0036)."""
+
+    enemy: Enemy
+    layer: int
+    lines: tuple[tuple[Vector2, Vector2], ...]
+
+
+@dataclass(frozen=True)
 class Telegraph:
     """`enemy` empezó a avisar un ataque en este paso: después del aviso, ataca."""
 
@@ -93,6 +103,15 @@ class PlayerDeath:
 
 
 @dataclass(frozen=True)
+class RingBroken:
+    """`cause` tocó al jugador y le rompió el anillo de afuera. Le quedan
+    `rings_left`."""
+
+    rings_left: int
+    cause: Enemy | EnemyBullet
+
+
+@dataclass(frozen=True)
 class ExperienceDrop:
     """Un enemigo que mató el jugador dejó `orb` en este paso (spec de la 0.3.0)."""
 
@@ -119,12 +138,14 @@ type Event = (
     Shot
     | Hit
     | Death
+    | LayerBroken
     | Telegraph
     | Regrow
     | Donate
     | Spawn
     | SectionStart
     | PlayerDeath
+    | RingBroken
     | ExperienceDrop
     | LevelUp
     | CardChosen

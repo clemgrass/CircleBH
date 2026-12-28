@@ -97,6 +97,37 @@ def test_al_aparecer_ninguna_linea_toca_al_jugador() -> None:
     assert not world.game_over
 
 
+def test_con_muchos_anillos_la_trampa_no_se_cierra() -> None:
+    # Lo encontró la revisión: con 5 anillos, el jugador no cabe adentro, y perdía uno
+    # en el paso en que la gran estrella aparecía.
+    world = mundo_con_estrellas(5)
+    world.player.rings = 5
+    for _ in range(300):
+        world.update(QUIETO)
+    assert world.merge.state is MergeState.CALM
+    assert world.player.rings == 5
+    assert grandes(world) == []
+
+
+def test_si_deja_de_caber_durante_el_aviso_no_aparece() -> None:
+    # Borde: una tarjeta de anillo tomada con el aviso ya corriendo.
+    world = mundo_con_estrellas(5)
+    world.update(QUIETO)
+    assert world.merge.state is MergeState.WARNING
+    world.player.rings = 5
+    for _ in range(300):
+        world.update(QUIETO)
+    assert world.merge.state is MergeState.CALM
+    assert world.player.rings == 5
+
+
+def test_con_cuatro_anillos_todavia_cabe() -> None:
+    world = mundo_con_estrellas(5)
+    world.player.rings = 4
+    hasta_que_aparezca(world)
+    assert world.player.rings == 4
+
+
 def test_titila_en_la_primera_mitad_de_tres_pulsos() -> None:
     world = mundo_con_estrellas(5)
     visibles = []
@@ -187,6 +218,25 @@ def test_fuera_de_la_calma_no_nacen_estrellas() -> None:
     world.update(QUIETO)
     assert not [e for e in world.enemies if e.spec == STAR]
     assert not list(world.queue)
+
+
+def test_con_la_trampa_abierta_sigue_habiendo_a_lo_mas_cinco() -> None:
+    # Borde de la decisión 37: el jugador no cabe, las cinco siguen, y no nace la sexta.
+    world = mundo_con_estrellas(5)
+    world.player.rings = 5
+    world.update(QUIETO)
+    world.queue.push([Queued("star", Vector2(400, 0), None)])
+    world.update(QUIETO)
+    assert len([e for e in world.enemies if e.spec == STAR]) == 5
+
+
+def test_al_volver_a_caber_la_trampa_se_cierra() -> None:
+    world = mundo_con_estrellas(5)
+    world.player.rings = 5
+    world.update(QUIETO)
+    world.player.rings = 4
+    hasta_que_aparezca(world)
+    assert len(grandes(world)) == 1
 
 
 def test_en_calma_nacen_estrellas() -> None:

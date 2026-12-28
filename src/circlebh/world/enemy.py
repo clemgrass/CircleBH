@@ -7,23 +7,25 @@ muere. Chocan por sus líneas, y el círculo envolvente es el primer descarte (A
 """
 
 import bisect
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from pygame.math import Vector2
 
-from circlebh.balance import CircleShape, EnemySpec, SegmentShape
+from circlebh.balance import CircleShape, EnemySpec, NestedShape, SegmentShape
 from circlebh.world.actions import make_action
 from circlebh.world.clock import STEP
 from circlebh.world.collisions import (
     circles_touch,
+    closest_point_on_segment,
     segment_circle_entry,
+    segment_distance,
     segment_touches_circle,
 )
 from circlebh.world.danger import NEUTRAL, Danger
-from circlebh.world.figures import is_regular, local_lines
+from circlebh.world.figures import is_regular, layer_edges, local_lines
 from circlebh.world.patterns import Context, make_pattern
 from circlebh.world.polygon import ENVELOPE_SLACK, edge_sectors, first_crossing
-from circlebh.world.rigid import center_of_mass, rotate, to_local, to_world
+from circlebh.world.rigid import center_of_mass, lines_to_world, rotate, to_local
 
 
 def check_masses(enemies: Mapping[str, EnemySpec]) -> None:
@@ -45,8 +47,8 @@ class Enemy:
     ) -> None:
         self.spec = spec
         self.danger = danger
-        """El peligro con que nació: en el infinito, más rápido y con más cadencia. Vive
-        aquí y no en una copia de `spec`, porque la fusión compara specs (decisión 74)."""
+        """El peligro de este paso: el mundo lo pone igual en todos (ADR 0037). Vive aquí
+        y no en una copia de `spec`, porque la fusión compara specs."""
         self.position = Vector2(position)
         self.previous = Vector2(position)
         """Dónde estaba antes del último `step`. Lo usa el tramo relativo de `hit_by`."""
@@ -65,7 +67,8 @@ class Enemy:
         self.previous_angle = 0.0
         """Su orientación antes del último `step`. La usa `hit_by`, como `previous`."""
         self.omega = spec.spin
-        """Su velocidad angular `ω`, en rad/s. Parte en `spec.spin` y no cambia."""
+        """Su velocidad angular `ω`, en rad/s. Parte en `spec.spin`. Un empujón de lado
+        la cambia (P7), y el roce la devuelve a `spec.spin` (`step`)."""
         self.offset = Vector2()
         """Dónde queda el centro de la figura visto desde `position`, en el marco del
         enemigo. Parte en 0. Si gira y pierde una línea, `position` pasa a su nuevo
@@ -73,8 +76,11 @@ class Enemy:
         self._radius = spec.radius
         self.patterns = [make_pattern(pattern) for pattern in spec.patterns]
         """Su conducta: instancias propias de los patrones de su tipo (ADR 0021)."""
-        self.actions = [make_action(action, danger.cadence) for action in spec.actions]
+        self.actions = [make_action(action) for action in spec.actions]
         """Sus acciones, con su propio estado: lo que hace y no es una fuerza."""
+        layers = spec.shape.layers if isinstance(spec.shape, NestedShape) else ()
+        self.standing = set(range(len(layers)))
+        """Las capas del jefe que siguen en pie. Vacío en los demás (`world/boss.py`)."""
         self.wave: int | None = None
         """La oleada a la que pertenece: el índice de su sección `wave`, o `None`. La
         oleada no se limpia mientras quede uno vivo con su etiqueta."""
@@ -115,6 +121,14 @@ class Enemy:
         return bool(self.edges)
 
     @property
+    def broken(self) -> int:
+        """Cuántas capas del jefe se quebraron. 0 en los demás."""
+        shape = self.spec.shape
+        if not isinstance(shape, NestedShape):
+            return 0
+        return len(shape.layers) - len(self.standing)
+
+    @property
     def stray(self) -> bool:
         """Si es una línea suelta, la que dona el regenerador: el único segmento del
         balance. No es enjambre: no cuenta para la masa crítica, y no se cura."""
@@ -122,8 +136,26 @@ class Enemy:
 
     @property
     def wounded(self) -> bool:
-        """Vivo y con alguna línea menos que su figura entera."""
-        return 0 < len(self.edges) < self.spec.shape.line_count
+        """Vivo y con alguna línea menos que su figura entera. El jefe, que alguna de
+        sus capas en pie: una quebrada no vuelve (ADR 0036)."""
+        shape = self.spec.shape
+        whole = (
+            sum(shape.layers[i].sides for i in self.standing)
+            if isinstance(shape, NestedShape)
+            else shape.line_count
+        )
+        return 0 < len(self.edges) < whole
+
+    @property
+    def missing(self) -> set[int]:
+        """Las líneas que le faltan y pueden volver."""
+        shape = self.spec.shape
+        if isinstance(shape, NestedShape):
+            layers = layer_edges(shape)
+            whole = {k for i in self.standing for k in layers[i]}
+        else:
+            whole = set(range(shape.line_count))
+        return whole - set(self.edges)
 
     def remove_edge(self, k: int) -> None:
         """Quita la línea `k`: una bala la golpeó.
@@ -140,6 +172,32 @@ class Enemy:
         if self.edges:
             self._recenter()
 
+    def drop_edges(self, edges: Collection[int]) -> None:
+        """Quita todas las líneas `edges` de una vez, como `remove_edge` con cada una:
+        la capa del jefe que se quiebra."""
+        self.edges = [k for k in self.edges if k not in edges]
+        if self.edges:
+            self._recenter()
+
+    def remove_edges(self, k: int, count: int) -> list[int]:
+        """Quita la línea `k` y `count − 1` más, alternando entre la siguiente y la
+        anterior en el anillo de las que le quedan (P2). Si le quedan menos, quita las
+        que haya. Devuelve las quitadas, en orden."""
+        ring = list(self.edges)
+        start = ring.index(k)
+        order = [k]
+        for step in range(1, len(ring)):
+            for neighbor in (
+                ring[(start + step) % len(ring)],
+                ring[(start - step) % len(ring)],
+            ):
+                if neighbor not in order:
+                    order.append(neighbor)
+        removed = order[: max(1, count)]
+        for edge in removed:
+            self.remove_edge(edge)
+        return removed
+
     def restore_edge(self, k: int, step: int) -> None:
         """Devuelve la línea `k`, que volvió en el paso `step` del mundo.
 
@@ -147,7 +205,7 @@ class Enemy:
         centro de masa de las líneas que tiene ahora. La línea que vuelve corre ese
         centro hacia ella, así que `c' − c` sale con el signo contrario al de perderla, y
         ninguna línea se mueve en el plano."""
-        if k in self.edges or not 0 <= k < self.spec.shape.line_count:
+        if k not in self.missing:
             raise ValueError(f"restore_edge: la línea {k} no le falta a este enemigo")
         bisect.insort(self.edges, k)
         self.restored_at[k] = step
@@ -155,8 +213,9 @@ class Enemy:
 
     def _recenter(self) -> None:
         """Con giro, pasa `position` al centro de masa de las líneas que le quedan."""
-        # Un anclado no gira (ver `step`), así que tampoco se recentra.
-        if self.spec.spin == 0 or self.spec.anchored:
+        # Un anclado no gira (ver `step`), así que tampoco se recentra. Uno que no gira,
+        # porque nunca giró o porque nadie lo empujó de lado (P7), tampoco.
+        if self.omega == 0 or self.spec.anchored:
             return
         # `shift` es `c' − c` en el marco del enemigo, y `moved`, en el plano.
         shift = center_of_mass(self._local_lines())
@@ -179,13 +238,14 @@ class Enemy:
 
     def lines(self) -> list[tuple[Vector2, Vector2]]:
         """Las líneas que le quedan, en coordenadas del plano, giradas en `angle`."""
-        return [
-            (
-                to_world(a, self.position, self.angle),
-                to_world(b, self.position, self.angle),
-            )
-            for a, b in self._local_lines()
-        ]
+        return self.lines_at(self.position, self.angle)
+
+    def lines_at(
+        self, position: Vector2, angle: float
+    ) -> list[tuple[Vector2, Vector2]]:
+        """Las líneas que le quedan, si estuviera en otra pose. La usa el dibujo, que
+        muestra un punto entre los dos últimos pasos (ADR 0038)."""
+        return lines_to_world(self._local_lines(), position, angle)
 
     def touches(self, center: Vector2, radius: float) -> bool:
         """Si alguna de sus líneas toca al círculo de `center` y `radius`.
@@ -247,6 +307,88 @@ class Enemy:
             relative_start, relative_end, {k: self.figure[k] for k in candidates}
         )
 
+    @property
+    def inertia(self) -> float:
+        """El momento de inercia de sus líneas en torno a `position`: cada línea, de
+        masa `mass_per_line` y largo `L`, aporta `m·(L²/12 + d²)`, con `d` la distancia
+        de su punto medio. El círculo es un anillo: `M·R²`."""
+        m = self.spec.mass_per_line
+        if isinstance(self.spec.shape, CircleShape):
+            return self.mass * self.spec.radius**2
+        return sum(
+            m * ((b - a).length_squared() / 12 + ((a + b) / 2).length_squared())
+            for a, b in self._local_lines()
+        )
+
+    def apply_impulse(self, impulse: Vector2, point: Vector2) -> None:
+        """Un golpe que empuja (P7): `Δv = J/M` y `Δω = (r × J)/I`, con `r` desde
+        `position` hasta `point`. Un anclado no se mueve. El tope de rapidez de `step`
+        sigue valiendo."""
+        if self.spec.anchored or not self.edges:
+            return
+        self.velocity += impulse / self.mass
+        inertia = self.inertia
+        if inertia > 0:
+            self.omega += (point - self.position).cross(impulse) / inertia
+
+    def line_normal(self, k: int, point: Vector2 | None = None) -> Vector2:
+        """La normal de la línea `k` en el plano, de largo 1 y hacia afuera: desde el
+        centro de la figura hacia la línea. La usan el rebote y la refracción (P4 y
+        P6). En el círculo, la línea es su borde y no tiene una sola normal: es la que
+        sale del centro hacia `point`, el golpe. Sin golpe, o con el golpe en el centro,
+        la que mira hacia `+x` del enemigo."""
+        if isinstance(self.spec.shape, CircleShape):
+            if point is not None and point.distance_squared_to(self.position) > 0:
+                return (point - self.position).normalize()
+            return rotate(Vector2(1, 0), self.angle)
+        a, b = self.figure[k]
+        a, b = a + self.offset, b + self.offset
+        normal = Vector2(-(b - a).y, (b - a).x).normalize()
+        center = self.offset
+        if normal.dot((a + b) / 2 - center) < 0:
+            normal = -normal
+        return rotate(normal, self.angle)
+
+    def touched_by(
+        self, start: Vector2, end: Vector2, radius: float
+    ) -> tuple[float, int] | None:
+        """Como `hit_by`, para una bala de radio `radius` (V12): la línea que su tramo
+        toca a menos de `radius`, como `(t, k)`. Con radio 0 es `hit_by`.
+
+        El tramo se mide en el marco del enemigo, como en `hit_by`. Si toca varias
+        líneas, gana la de menor `t`, la fracción del tramo donde está más cerca.
+        """
+        if radius <= 0:
+            return self.hit_by(start, end)
+        relative_start = (
+            to_local(start, self.previous, self.previous_angle) - self.offset
+        )
+        relative_end = to_local(end, self.position, self.angle) - self.offset
+        if isinstance(self.spec.shape, CircleShape):
+            if not self.edges:
+                return None
+            reach = self.spec.radius + radius
+            t = segment_circle_entry(relative_start, relative_end, Vector2(), reach)
+            return None if t is None else (t, 0)
+        envelope = self.spec.radius + ENVELOPE_SLACK + radius
+        if not segment_touches_circle(
+            relative_start, relative_end, Vector2(), envelope
+        ):
+            return None
+        # Una línea más lejos del inicio que todo el tramo más el radio no se puede tocar.
+        # `ENVELOPE_SLACK` deja del lado seguro el redondeo.
+        reach = radius + relative_start.distance_to(relative_end) + ENVELOPE_SLACK
+        best: tuple[float, int] | None = None
+        for k in self.edges:
+            a, b = self.figure[k]
+            nearest = closest_point_on_segment(relative_start, a, b)
+            if relative_start.distance_to(nearest) > reach:
+                continue
+            distance, t = segment_distance(relative_start, relative_end, a, b)
+            if distance <= radius and (best is None or t < best[0]):
+                best = (t, k)
+        return best
+
     def acceleration(self, context: Context) -> Vector2:
         """La suma de lo que aporta cada patrón, menos el roce: `a = Σ patrón − γ·v`.
 
@@ -265,7 +407,9 @@ class Enemy:
         `v ← v + a·dt`, acotada a `speed` (por el peligro, en el infinito), y
         `p ← p + v·dt`. Es estable con roce, y el tope hace que nadie avance más de
         `speed·dt` por paso, aunque una fuerza sea enorme.
-        El giro avanza igual: `θ ← θ + ω·dt`.
+        El giro avanza igual: `θ ← θ + ω·dt`. El giro de más que dio un empujón (P7) se
+        frena con el mismo roce: `ω ← ω + (spin − ω)·γ·dt`. Sin empujones, `ω = spin` y
+        no cambia (ADR 0027).
 
         Si una acción fija la velocidad, como la embestida, `v` es esa, sin tope. Si fija
         el giro, como el triángulo que te mira, `ω` es ese en este paso.
@@ -279,6 +423,9 @@ class Enemy:
             return
         turn = next((a.omega for a in self.actions if a.omega is not None), self.omega)
         self.angle += turn * STEP
+        self.omega += (self.spec.spin - self.omega) * min(
+            1.0, self.spec.friction * STEP
+        )
         imposed = next(
             (a.velocity for a in self.actions if a.velocity is not None), None
         )

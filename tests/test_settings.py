@@ -12,10 +12,13 @@ from circlebh.datafile import DataFileError
 from circlebh.settings import (
     AccessibilitySettings,
     AudioSettings,
+    BulletSettings,
     CameraSettings,
     ControlsSettings,
     DebugSettings,
+    HandSettings,
     Settings,
+    VisualSettings,
     check_packaged,
     load_settings,
 )
@@ -26,6 +29,9 @@ VALIDO = {
     "debug": {"show_hitboxes": False, "start_section": ""},
     "audio": {"music": True, "volume": 0.8, "base_volume": 1.0, "game_volume": 1.0},
     "accessibility": {"invert_colors": False},
+    "bullets": {"fade": 0.2},
+    "hand": {"resume_seconds": 0.5},
+    "visual": {"grid": True, "filter": "none"},
 }
 
 
@@ -68,6 +74,9 @@ def test_lee_el_valor_del_archivo(tmp_path: Path) -> None:
                 "game_volume": 1,
             },
             "accessibility": {"invert_colors": True},
+            "bullets": {"fade": 0.5},
+            "hand": {"resume_seconds": 1},
+            "visual": {"grid": False, "filter": "crt"},
         }
     )
     assert load_settings(escribir(tmp_path, texto)) == Settings(
@@ -76,6 +85,9 @@ def test_lee_el_valor_del_archivo(tmp_path: Path) -> None:
         debug=DebugSettings(show_hitboxes=True, start_section="infinito"),
         audio=AudioSettings(music=False, volume=0.5, base_volume=0.25, game_volume=1.0),
         accessibility=AccessibilitySettings(invert_colors=True),
+        bullets=BulletSettings(fade=0.5),
+        hand=HandSettings(resume_seconds=1.0),
+        visual=VisualSettings(grid=False, filter="crt"),
     )
 
 
@@ -139,6 +151,65 @@ def test_volumen_fuera_de_rango_nombra_el_campo(
 ) -> None:
     error = falla_en(escribir(tmp_path, con("audio", campo, valor)))
     assert error.field == f"audio.{campo}"
+
+
+# --- El fundido de la bala (#123) ---
+
+
+def test_settings_del_paquete_traen_fade() -> None:
+    assert load_settings().bullets.fade == 0.2
+
+
+@pytest.mark.parametrize("valor", [0, 1])
+def test_fundido_en_los_bordes_vale(tmp_path: Path, valor: float) -> None:
+    # Con 0 no se apaga; con 1, se apaga durante toda su vida.
+    path = escribir(tmp_path, con("bullets", "fade", valor))
+    assert load_settings(path).bullets.fade == valor
+
+
+@pytest.mark.parametrize("valor", [-0.1, 1.1, math.nan])
+def test_fade_fuera_de_0_1_se_rechaza(tmp_path: Path, valor: float) -> None:
+    # Negativo.
+    error = falla_en(escribir(tmp_path, con("bullets", "fade", valor)))
+    assert error.field == "bullets.fade"
+
+
+# --- El arranque después de la mano (#124) ---
+
+
+def test_el_arranque_de_fabrica_dura_medio_segundo() -> None:
+    assert load_settings().hand.resume_seconds == 0.5
+
+
+def test_sin_arranque_vale(tmp_path: Path) -> None:
+    path = escribir(tmp_path, con("hand", "resume_seconds", 0))
+    assert load_settings(path).hand.resume_seconds == 0
+
+
+@pytest.mark.parametrize("valor", [-0.1, math.nan, math.inf])
+def test_arranque_negativo_o_infinito_nombra_el_campo(
+    tmp_path: Path, valor: float
+) -> None:
+    error = falla_en(escribir(tmp_path, con("hand", "resume_seconds", valor)))
+    assert error.field == "hand.resume_seconds"
+
+
+# --- Los filtros (#78) ---
+
+
+def test_de_fabrica_no_hay_filtro() -> None:
+    assert load_settings().visual.filter == "none"
+
+
+@pytest.mark.parametrize("nombre", ["none", "neon", "pixel", "crt"])
+def test_cada_filtro_se_puede_elegir(tmp_path: Path, nombre: str) -> None:
+    path = escribir(tmp_path, con("visual", "filter", nombre))
+    assert load_settings(path).visual.filter == nombre
+
+
+def test_un_filtro_que_no_existe_nombra_el_campo(tmp_path: Path) -> None:
+    error = falla_en(escribir(tmp_path, con("visual", "filter", "sepia")))
+    assert error.field == "visual.filter"
 
 
 # --- Zona muerta ---

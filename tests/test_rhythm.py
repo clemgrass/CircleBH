@@ -6,7 +6,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from circlebh.audio.rhythm import RATE, SIXTEENTHS, Grid, euclid
+from circlebh.audio.rhythm import RATE, SIXTEENTHS, Grid
+from circlebh.world.euclid import euclid
 
 
 @st.composite

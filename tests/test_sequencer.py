@@ -11,14 +11,15 @@ import pytest
 from pygame.math import Vector2
 
 from circlebh.audio import sounds
-from circlebh.audio.harmony import chord_at, variation_for
+from circlebh.audio.harmony import A3, chord_at, hz, variation_for
 from circlebh.audio.rhythm import SIXTEENTHS
 from circlebh.audio.sequencer import SAMPLES_PER_STEP, Sequencer
+from circlebh.audio.voices import weapon_note
 from circlebh.balance import BALANCE, EnemySpec, SectionSpec, StarPolygonShape
 from circlebh.pilot import pilot_intent
 from circlebh.world.director import PHRASE_BARS
 from circlebh.world.enemy import Enemy
-from circlebh.world.events import Death, Hit
+from circlebh.world.events import Death, Hit, LayerBroken, RingBroken
 from circlebh.world.game import World
 
 # Sin apariciones: los tests ponen a los enemigos a mano. Un director sin mazo no compra.
@@ -174,6 +175,92 @@ def test_al_crearse_deja_lista_la_bateria() -> None:
     assert sounds.riser.cache_info().hits >= 2
 
 
+# --- Ningún tirón a mitad de partida (#67) ---
+
+# Se cuentan síntesis y no milisegundos: un test de tiempo sería inestable en la CI.
+SINTESIS = (sounds.stab_note, sounds.stab, sounds.blip, sounds.poly_note)
+
+
+def sintetizados() -> int:
+    """Cuántos sonidos con altura se calcularon hasta ahora."""
+    return sum(sonido.cache_info().misses for sonido in SINTESIS)
+
+
+@pytest.fixture
+def cache_vacia() -> None:
+    for sonido in SINTESIS:
+        sonido.cache_clear()
+
+
+@pytest.mark.usefixtures("cache_vacia")
+def test_los_acordes_de_la_partida_se_preparan_de_a_un_sonido_por_paso() -> None:
+    # La primera síntesis de un acorde costaba 38 ms, más de dos pasos: era el corte.
+    sequencer = Sequencer(1)
+    sequencer.start_game(5)
+    vacio = mundo(armed=False)
+    por_paso = []
+    for _ in range(round(sequencer.grid.bar_seconds * 60)):
+        antes = sintetizados()
+        tocar(sequencer, vacio, 1)
+        por_paso.append(sintetizados() - antes)
+    assert max(por_paso) == 1
+    # Antes de que entre la tonalidad, sus cuatro acordes ya están listos.
+    antes = sintetizados()
+    for compas in range(0, 8, 2):
+        _, voicing = chord_at(compas, variation_for(5))
+        sounds.stab(voicing)
+        for s in range(SIXTEENTHS):
+            sounds.blip(hz(weapon_note(s, voicing), A3))
+    assert sintetizados() == antes
+
+
+@pytest.mark.usefixtures("cache_vacia")
+def test_la_nota_de_un_enemigo_esta_lista_antes_de_sonar() -> None:
+    sequencer = Sequencer(1)
+    quieto = mundo(Enemy(QUIETO, Vector2(300, 0)), armed=False, lethal=False)
+    # Los acordes primero, y el enemigo ya a la vista.
+    tocar(sequencer, quieto, 60)
+    for _ in range(120):
+        antes, decididas = sounds.poly_note.cache_info().misses, sequencer.decisions[-1]
+        tocar(sequencer, quieto, 1)
+        ultima = sequencer.decisions[-1]
+        if ultima is not decididas and ultima.notes:
+            # En el paso en que suena se prepara, a lo más, la de la semicorchea próxima.
+            assert sounds.poly_note.cache_info().misses - antes <= 1
+
+
+@pytest.mark.usefixtures("cache_vacia")
+def test_un_enemigo_que_aparece_de_golpe_suena_igual() -> None:
+    # Negativo: sin tiempo para prepararla, la nota se calcula en el momento. Un hexágono
+    # tiene seis golpes por compás: alguno cae en estas cuatro semicorcheas.
+    sequencer = Sequencer(1)
+    tocar(sequencer, mundo(Enemy(QUIETO, Vector2(300, 0)), armed=False), 32)
+    assert any(d.notes for d in sequencer.decisions)
+
+
+# --- Las rupturas ---
+
+
+def test_romper_una_capa_o_un_anillo_suena_en_la_corchea() -> None:
+    # Dos momentos que hay que notar sin mirar: la capa del jefe que cae y tu anillo.
+    jefe = Enemy(BALANCE.enemies["boss"], Vector2(600, 0))
+    for evento in (LayerBroken(jefe, 0, ()), RingBroken(1, jefe)):
+        sequencer, vacio = Sequencer(1), mundo(armed=False)
+        tocar(sequencer, vacio, 5)
+        vacio.update(Vector2())
+        vacio.events.append(evento)
+        sequencer.step(vacio)
+        tocar(sequencer, vacio, 30)
+        [decision] = [d for d in sequencer.decisions if d.broken]
+        assert decision.g % 2 == 0
+
+
+def test_sin_rupturas_no_suena_ninguna() -> None:
+    sequencer = Sequencer(1)
+    tocar(sequencer, mundo(Enemy(QUIETO, Vector2(100, 0))), 60)
+    assert not any(d.broken for d in sequencer.decisions)
+
+
 # --- La cuantización ---
 
 
@@ -187,7 +274,7 @@ def test_un_golpe_suena_en_la_primera_semicorchea_despues_de_su_paso() -> None:
     sequencer = Sequencer(1)
     eventos = tocar(sequencer, mundo(Enemy(QUIETO, Vector2(100, 0))), 60)
     n = primer_paso_con(eventos, Hit)
-    [decision] = [d for d in sequencer.decisions if d.rims]
+    decision = next(d for d in sequencer.decisions if d.rims)
     grid = sequencer.grid
     assert grid.start(decision.g) > n * SAMPLES_PER_STEP
     assert grid.start(decision.g - 1) <= n * SAMPLES_PER_STEP

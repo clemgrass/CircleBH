@@ -19,7 +19,13 @@ from circlebh.world.clock import STEP
 from circlebh.world.collisions import closest_point_on_segment
 from circlebh.world.enemy import Enemy
 from circlebh.world.polygon import first_hit, polygon_edge, vertex
-from circlebh.world.rigid import center_of_mass, rotate, to_local, to_world
+from circlebh.world.rigid import (
+    center_of_mass,
+    lines_to_world,
+    rotate,
+    to_local,
+    to_world,
+)
 
 # Sin patrones ni carga, y rápido, para poder darle cualquier velocidad.
 CUADRADO = EnemySpec(
@@ -106,6 +112,34 @@ def test_marco_local_y_del_plano_son_inversos(
 ) -> None:
     vuelta = to_world(to_local(punto, centro, angulo), centro, angulo)
     assert vuelta.distance_to(punto) < 1e-9
+
+
+@given(
+    puntos=st.lists(
+        st.builds(Vector2, st.floats(-1e3, 1e3), st.floats(-1e3, 1e3)), max_size=6
+    ),
+    centro=st.builds(Vector2, st.floats(-1e3, 1e3), st.floats(-1e3, 1e3)),
+    angulo=angulos,
+)
+def test_llevar_las_lineas_juntas_es_llevar_cada_punto(
+    puntos: list[Vector2], centro: Vector2, angulo: float
+) -> None:
+    lineas = list(pairwise(puntos))
+    esperadas = [
+        (to_world(a, centro, angulo), to_world(b, centro, angulo)) for a, b in lineas
+    ]
+    assert lines_to_world(lineas, centro, angulo) == esperadas
+
+
+def test_las_lineas_en_otra_pose_no_mueven_al_enemigo() -> None:
+    # El dibujo las pide entre dos pasos (ADR 0038): es solo leer.
+    enemy = Enemy(CUADRADO, Vector2(100, 0))
+    corridas = enemy.lines_at(Vector2(90, 0), 0.0)
+    assert corridas == [
+        (a - Vector2(10, 0), b - Vector2(10, 0)) for a, b in enemy.lines()
+    ]
+    assert enemy.position == Vector2(100, 0)
+    assert enemy.lines_at(enemy.position, enemy.angle) == enemy.lines()
 
 
 # --- Las líneas y el jugador ---

@@ -60,39 +60,55 @@ class Merge:
         """La gran estrella mientras está en el plano."""
         self.fading: Enemy | None = None
         """La gran estrella mientras se apaga, ya fuera del plano."""
+        self._full = False
+        """Si ya están las `count` estrellas y esperan a que el jugador quepa."""
         self._first_beat = 0
         """El primer pulso entero del aviso."""
         self._fade_start = 0.0
         """El pulso en que empezó a apagarse."""
 
     def allows(self, name: str) -> bool:
-        """Si el tipo `name` puede nacer: fuera de la calma, no nacen estrellas.
+        """Si el tipo `name` puede nacer: fuera de la calma, o con `count` vivas que
+        esperan a que el jugador quepa, no nacen estrellas.
 
         Reconoce a la estrella por su spec, como `update`, y no por su nombre."""
-        return self.enemies[name] != self.member or self.state is MergeState.CALM
+        if self.enemies[name] != self.member:
+            return True
+        return self.state is MergeState.CALM and not self._full
 
-    def update(self, steps: int, enemies: list[Enemy], player: Vector2) -> list[Enemy]:
+    def update(
+        self, steps: int, enemies: list[Enemy], player: Vector2, player_radius: float
+    ) -> list[Enemy]:
         """Avanza la fusión al paso `steps` y devuelve la lista nueva de enemigos.
 
-        - En calma, si hay `count` estrellas vivas, se quitan sin morir y empieza el
-          aviso en el pulso entero siguiente.
-        - Tras `beats` pulsos de aviso, la gran estrella nace donde está el jugador.
+        - En calma, si hay `count` estrellas vivas y el jugador cabe en la grande, se
+          quitan sin morir y empieza el aviso en el pulso entero siguiente. Con tantos
+          anillos que no cabe, las estrellas siguen sueltas.
+        - Tras `beats` pulsos de aviso, la gran estrella nace donde está el jugador. Si
+          ganó un anillo en el aviso y ya no cabe, no nace, y vuelve la calma.
         - Presente, si murió vuelve la calma. Si el jugador queda a más de
           `release · radius` de su centro, sale del plano y se apaga.
         - Tras `fade_beats` pulsos apagándose, vuelve la calma.
         """
         beat = beat_at(steps, self.bpm)
+        fits = player_radius < clearance(self.into)
         if self.state is MergeState.CALM:
             members = [e for e in enemies if e.spec == self.member]
-            if len(members) >= self.spec.count:
+            enough = len(members) >= self.spec.count
+            self._full = enough and not fits
+            if enough and fits:
                 enemies = [e for e in enemies if e.spec != self.member]
                 self._first_beat = math.floor(beat) + 1
                 self.state = MergeState.WARNING
         elif self.state is MergeState.WARNING:
-            if beat >= self._first_beat + self.spec.beats:
+            if beat < self._first_beat + self.spec.beats:
+                pass
+            elif fits:
                 self.present = Enemy(self.into, Vector2(player))
                 enemies = [*enemies, self.present]
                 self.state = MergeState.PRESENT
+            else:
+                self.state = MergeState.CALM
         elif self.state is MergeState.PRESENT:
             present = self.present
             if present is None or not any(e is present for e in enemies):
@@ -127,6 +143,16 @@ class Merge:
         return max(0.0, 1.0 - elapsed / self.spec.fade_beats)
 
 
+def clearance(into: EnemySpec) -> float:
+    """A qué distancia del centro queda la línea más cercana de la gran estrella
+    `into`: el jugador cabe adentro si su radio es menor."""
+    match into.shape:
+        case StarPolygonShape(vertices=n, steps=steps):
+            return into.radius * math.cos(math.pi * max(steps) / n)
+        case _:
+            raise ValueError("merge.into: tiene que ser un polígono estrellado")
+
+
 def check_merge(balance: Balance) -> None:
     """Rechaza al crear el mundo una fusión con tipos que no existen, con números sin
     sentido, o cuya figura tocaría al jugador al aparecer centrada en él."""
@@ -144,13 +170,7 @@ def check_merge(balance: Balance) -> None:
     for field, name in (("enemy", spec.enemy), ("into", spec.into)):
         if name not in enemies:
             raise ValueError(f"merge.{field}: no existe el enemigo {name}")
-    into = enemies[spec.into]
-    match into.shape:
-        case StarPolygonShape() as shape:
-            pass
-        case _:
-            raise ValueError("merge.into: tiene que ser un polígono estrellado")
-    nearest = into.radius * math.cos(math.pi * max(shape.steps) / shape.vertices)
+    nearest = clearance(enemies[spec.into])
     if nearest <= balance.player.radius:
         raise ValueError(
             f"merge.into: su línea más cercana al centro queda a {nearest:.1f}, y"

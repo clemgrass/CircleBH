@@ -31,6 +31,36 @@ class PlayerSpec:
 
 
 @dataclass(frozen=True)
+class RingsSpec:
+    """Los anillos de protección del jugador (spec de la 0.3.0, "Fuera del ataque")."""
+
+    spacing: float
+    """`Δ`: cuánto agranda cada anillo al jugador. El `i`-ésimo queda a `r₀ + i·Δ`."""
+
+    invulnerability: float
+    """Cuántos segundos nada te toca después de perder un anillo."""
+
+
+@dataclass(frozen=True)
+class BurstSpec:
+    """El anillo que revienta: al romperse, crece, borra las balas enemigas que cruza y
+    se lleva por delante a los enemigos."""
+
+    radius: float
+    """Hasta dónde crece, con una tarjeta."""
+
+    growth: float
+    """Cuánto más crece con cada tarjeta repetida, como fracción de `radius`."""
+
+    speed: float
+    """A qué velocidad crece, en unidades / s."""
+
+    mass: float
+    """Hasta esta masa, se lleva al enemigo entero. A uno de masa `m` mayor lo corre solo
+    `mass/m` de lo que avanza: el jefe apenas se mueve."""
+
+
+@dataclass(frozen=True)
 class ChargesSpec:
     """La ley de cargas entre cuerpos, una sola para todos (ADR 0021).
 
@@ -297,11 +327,97 @@ class SegmentShape:
         return 1
 
 
-type Shape = StarPolygonShape | CircleShape | SegmentShape
+@dataclass(frozen=True, kw_only=True)
+class LayerSpec:
+    """Una capa del jefe: un polígono regular con el centro de los demás."""
+
+    sides: int
+    """Cuántos lados tiene. Cada uno es una línea."""
+
+    scale: float
+    """Su radio, como fracción del radio del enemigo. La primera capa mide 1."""
+
+    holds: float
+    """Con qué fracción de sus líneas ya no se sostiene: al llegar ahí, se quiebra
+    entera. Con 0, hay que quitárselas todas."""
+
+    brood: str
+    """El enemigo que sale al quebrarse, una clave de `enemies`, o `""` si ninguno."""
+
+    count: int
+    """Cuántos salen."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class NestedShape:
+    """La figura del jefe: polígonos regulares, uno dentro de otro (ADR 0036)."""
+
+    kind: Literal["nested"] = "nested"
+
+    layers: tuple[LayerSpec, ...]
+    """Las capas, de afuera hacia adentro."""
+
+    @property
+    def line_count(self) -> int:
+        """Las líneas de la figura entera: los lados de todas sus capas."""
+        return sum(layer.sides for layer in self.layers)
+
+
+type Shape = StarPolygonShape | CircleShape | SegmentShape | NestedShape
 """La figura de un enemigo. En el JSON, su campo `kind` dice cuál es."""
 
 
-type ActionSpec = ChargeSpec | VolleySpec | SpiralSpec | RegenerateSpec | DeliverSpec
+@dataclass(frozen=True, kw_only=True)
+class BarragePhase:
+    """Cómo dispara el jefe con cierta cantidad de capas quebradas. Usa los mismos
+    operadores que tus armas: reparto, giro, reflejo y ritmo."""
+
+    arms: int
+    """Cuántas balas salen a la vez, repartidas en la vuelta: `Cₙ`."""
+
+    turn: float
+    """Cuánto gira el reparto entre un golpe y el siguiente, en radianes."""
+
+    mirror: bool
+    """Si cada golpe dispara también el reflejo: el mismo reparto, girado al revés."""
+
+    hits: int
+    """Los golpes por compás, repartidos lo más parejo posible: `E(hits, 16)`."""
+
+    bars: float
+    """Cuántos compases dura la ronda."""
+
+    rest: float
+    """Cuántos compases calla antes de la siguiente. La cadencia del peligro lo acorta."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class BarrageSpec:
+    """Acción: el ataque del jefe, por rondas y al ritmo de la música (ADR 0036)."""
+
+    kind: Literal["barrage"] = "barrage"
+
+    speed: float
+    """La rapidez de sus balas. Más lentas que las de una ráfaga: son muchas."""
+
+    warning: float
+    """Cuántos compases avisa antes de cada ronda. Mientras avisa, deja de girar."""
+
+    max_distance: float
+    """Solo empieza una ronda con el jugador a esta distancia o menos: nadie dispara
+    desde fuera de la vista."""
+
+    clearance: float
+    """Ninguna bala nace a menos de esto del jugador: no se podría esquivar."""
+
+    phases: tuple[BarragePhase, ...]
+    """Una por cada capa quebrada, desde ninguna. Con más capas quebradas que fases,
+    sigue en la última."""
+
+
+type ActionSpec = (
+    ChargeSpec | VolleySpec | SpiralSpec | RegenerateSpec | DeliverSpec | BarrageSpec
+)
 """Una acción: lo que el enemigo hace y no es una fuerza (ADR 0021). En el JSON, su
 campo `kind` dice cuál es."""
 
@@ -445,26 +561,32 @@ class SectionSpec:
 
 @dataclass(frozen=True)
 class EndlessSpec:
-    """El modo infinito: cómo crece su presupuesto y cuánto peligro compra el excedente
-    sobre el tope de cuerpos (decisiones 20 y 74).
+    """Cómo crece el modo infinito (ADR 0037).
 
-    Cada multiplicador vale `min(tope, 1 + step·ℓ)`, con `ℓ = log₂(1 + E/B₀)`: sube un
-    escalón por cada vez que se duplica el excedente `E`."""
+    La tasa del presupuesto se duplica cada `doubling` compases. Con el tope de cuerpos
+    lleno, lo que no se gasta sube el nivel `ℓ`, y con él, el peligro, sin parar."""
 
     doubling: float
     """`T`: cada cuántos compases se duplica el presupuesto."""
 
     step: float
-    """Cuánto sube cada multiplicador por cada duplicación del excedente."""
+    """Cuánto sube el peligro con cada nivel. La cadencia y los lados suman `step`; la
+    rapidez recorre la mitad de lo que le falta para su tope cada `1/step` niveles."""
 
     speed_cap: float
-    """El tope del multiplicador de velocidad de los que persiguen."""
+    """El multiplicador de rapidez al que se acerca sin llegar nunca."""
 
-    cadence_cap: float
-    """El tope del multiplicador de la cadencia de los ataques."""
 
-    sides_cap: float
-    """El tope del multiplicador que carga el mazo hacia los de más lados."""
+@dataclass(frozen=True)
+class OvertimeSpec:
+    """El apuro de una oleada que no se limpia: el peligro sube con la misma escala del
+    infinito, hasta que la limpias o te alcanza (ADR 0041)."""
+
+    patience: float
+    """Cuántos compases tiene una oleada antes de apurarse."""
+
+    rise: float
+    """Después, cada cuántos compases sube un nivel."""
 
 
 @dataclass(frozen=True)
@@ -476,14 +598,17 @@ class DirectorSpec:
 
     max_alive: int
     """El tope de cuerpos del modo infinito: los vivos y los de la cola, cada uno por los
-    cuerpos que puede llegar a ser. Sale de medir con `poe benchmark` cuántos caben en
-    16,6 ms por paso (decisión 73)."""
+    cuerpos que puede llegar a ser. Es una regla del juego: deja siempre por dónde
+    escapar (ADR 0040)."""
 
     sections: tuple[SectionSpec, ...]
     """Las secciones, en orden."""
 
     endless: EndlessSpec
     """Los números propios del modo infinito."""
+
+    overtime: OvertimeSpec
+    """Lo que pasa con una oleada que se alarga."""
 
 
 @dataclass(frozen=True)
@@ -531,25 +656,217 @@ class CriticalMassSpec:
     """Cuántos compases espera, después de que muere, antes de que pueda aparecer otro."""
 
 
-@dataclass(frozen=True)
-class AdvanceSpec:
-    """El avance de un arma, `a(t)`, a lo largo de `û` o del radio (ADR 0029).
-
-    Según el grado: `v·τ` con 0, `v·t` con 1 y `v·t²/(2τ)` con 2. `d/dt` baja un grado
-    y `∫dt` lo sube.
-    """
-
-    coefficient: float
-    """`v`, en unidades del plano por segundo. Con 0 no hay avance."""
-
-    degree: int
-    """0, 1 o 2."""
+# --- El arma, por momentos (ADR 0034) ---
+#
+# Donde los conceptos se excluyen hay un solo valor, y donde se suman, una lista. Cada
+# concepto es una dataclass con su `kind`, y cada momento es una unión de ellas, como los
+# patrones de los enemigos. Un concepto que todavía no se construye no está en su unión.
 
 
 @dataclass(frozen=True)
-class HarmonicSpec:
-    """Un armónico, `A·sin(k·t + φ)`: desvía de lado en el marco cartesiano, y suma al
-    radio en el polar (ADR 0029)."""
+class RankedAim:
+    """Apunta al `k`-ésimo enemigo según `order`, con `fₖ` (ADR 0033)."""
+
+    kind: Literal["ranked"]
+
+    order: Literal["nearest", "farthest", "most_lines", "threat"]
+    """La clave: la distancia, la distancia al revés, las líneas que le quedan o su
+    `threat`, de mayor a menor (N8)."""
+
+
+@dataclass(frozen=True)
+class StepAim:
+    """Cada disparo sale `angle` más allá que el anterior, sin mirar enemigos (N6)."""
+
+    kind: Literal["step"]
+
+    angle: float
+    """`ψ`, en radianes: el ángulo áureo `π(3 − √5)` o una fracción `2π·p/q`."""
+
+
+@dataclass(frozen=True)
+class CentroidAim:
+    """Apunta al centro de masa de los enemigos cercanos (N9)."""
+
+    kind: Literal["centroid"]
+
+    radius: float
+    """`ρ`: cuentan los que tienen el centro a menos de esto del origen."""
+
+
+type AimSpec = RankedAim | StepAim | CentroidAim
+"""Hacia dónde apunta `û`."""
+
+
+@dataclass(frozen=True)
+class CooldownCadence:
+    """Dispara cada `seconds` segundos."""
+
+    kind: Literal["cooldown"]
+
+    seconds: float
+    """Segundos entre un disparo y el siguiente."""
+
+
+@dataclass(frozen=True)
+class RhythmCadence:
+    """Dispara en los golpes de `E(hits, 16)` sobre las semicorcheas del compás del
+    director (N12)."""
+
+    kind: Literal["rhythm"]
+
+    hits: int
+    """`k`: cuántos golpes por compás, repartidos con el algoritmo de Euclides."""
+
+
+@dataclass(frozen=True)
+class MotionCadence:
+    """El cooldown depende de tu rapidez: `seconds·(1 + rate·s/s_max)` (N11)."""
+
+    kind: Literal["motion"]
+
+    seconds: float
+    """El cooldown con el jugador quieto, en segundos."""
+
+    rate: float
+    """`c`: con `c < 0`, disparas más rápido al moverte; con `c > 0`, quieto."""
+
+
+type CadenceSpec = CooldownCadence | RhythmCadence | MotionCadence
+"""Cuándo dispara."""
+
+
+@dataclass(frozen=True)
+class PlayerOrigin:
+    """El disparo nace en el jugador."""
+
+    kind: Literal["player"]
+
+
+@dataclass(frozen=True)
+class LastHitOrigin:
+    """El disparo nace donde pegó el último disparo del arma, si fue hace menos de
+    `window` segundos; si no, en el jugador (N13)."""
+
+    kind: Literal["last_hit"]
+
+    window: float
+    """`T`, en segundos."""
+
+
+type OriginSpec = PlayerOrigin | LastHitOrigin
+"""Desde dónde nace el disparo."""
+
+
+@dataclass(frozen=True)
+class SingleSpread:
+    """Un solo punto por disparo, hacia `û`."""
+
+    kind: Literal["single"]
+
+
+@dataclass(frozen=True)
+class RotatedSpread:
+    """`Cₙ`: `n` puntos rotados `2π/n`, el primero hacia `û` (N1)."""
+
+    kind: Literal["rotated"]
+
+    count: int
+    """`n`."""
+
+
+@dataclass(frozen=True)
+class SectorsSpread:
+    """`Cₙ` por sectores: la vuelta en `n` sectores, el primero centrado en `û` y
+    corrido `π/n·(k − 1)` para `fₖ`. Cada sector dispara a su enemigo más cercano, y
+    uno vacío no dispara (N2)."""
+
+    kind: Literal["sectors"]
+
+    count: int
+    """`n`."""
+
+
+@dataclass(frozen=True)
+class FanSpread:
+    """El abanico: `n` puntos en un arco de ancho `width` centrado en `û` (N3)."""
+
+    kind: Literal["fan"]
+
+    count: int
+    """`n`."""
+
+    width: float
+    """`α`, el ancho del arco, en radianes."""
+
+
+type SpreadSpec = SingleSpread | RotatedSpread | SectorsSpread | FanSpread
+"""Cómo reparte el disparo sus puntos en la vuelta."""
+
+
+@dataclass(frozen=True)
+class MirrorCopy:
+    """Una copia con la normal invertida: `y → −y` y `Ω → −Ω` (N5)."""
+
+    kind: Literal["mirror"]
+
+
+@dataclass(frozen=True)
+class ParallelCopy:
+    """La paralela: cada punto se duplica en `±distance` por la normal (N4)."""
+
+    kind: Literal["parallel"]
+
+    distance: float
+    """`d`, en unidades del plano."""
+
+
+type CopySpec = ParallelCopy | MirrorCopy
+"""Una copia que se agrega a cada punto del disparo. Cada una duplica los puntos."""
+
+
+@dataclass(frozen=True)
+class BirthSpec:
+    """Nace: cuántos puntos, cuándo y hacia dónde."""
+
+    aim: AimSpec
+    """Hacia dónde apunta."""
+
+    cadence: CadenceSpec
+    """Cuándo dispara."""
+
+    origin: OriginSpec
+    """Desde dónde nace."""
+
+    spread: SpreadSpec
+    """Cómo reparte sus puntos."""
+
+    copies: tuple[CopySpec, ...]
+    """Las copias, en orden canónico."""
+
+
+@dataclass(frozen=True)
+class AdvanceTerm:
+    """Un avance polinomial, `a(t) = Σ cᵢ·tⁱ`, por su eje (V4, V5, V7 y V9)."""
+
+    kind: Literal["advance"]
+
+    axis: Literal["along", "normal"]
+    """Por `û` (`along`) o por `n̂` (`normal`)."""
+
+    coefficients: tuple[float, ...]
+    """`c₀, c₁, …`: `c₁` es la rapidez en unidades del plano por segundo. Vacío: sin
+    avance."""
+
+
+@dataclass(frozen=True)
+class HarmonicTerm:
+    """Un armónico, `A·sin(k·t + φ)`, por su eje (V1, V2 y V8)."""
+
+    kind: Literal["harmonic"]
+
+    axis: Literal["along", "normal"]
+    """Por `û` (`along`, el vaivén) o por `n̂` (`normal`, la onda)."""
 
     amplitude: float
     """`A`, en unidades del plano."""
@@ -562,69 +879,284 @@ class HarmonicSpec:
 
 
 @dataclass(frozen=True)
+class SpinTerm:
+    """El giro: la suma de los términos gira en `Ω·t` (V3). Los giros se suman."""
+
+    kind: Literal["spin"]
+
+    omega: float
+    """`Ω`, en radianes por segundo, antihorario."""
+
+
+@dataclass(frozen=True)
+class DragTerm:
+    """El roce: el tiempo del camino se frena, `s(t) = τ_f·(1 − e^{−t/τ_f})`, y con el
+    avance de grado 1 la bala se queda a `v·τ_f` de donde nació (T4)."""
+
+    kind: Literal["drag"]
+
+    tau: float
+    """`τ_f`, en segundos."""
+
+
+@dataclass(frozen=True)
+class PursuitTerm:
+    """La persecución: el rumbo gira hacia su enemigo, a lo más `turn` radianes por
+    segundo (V10). La rapidez la sigue dando el avance (decisión 4 de la spec del
+    catálogo)."""
+
+    kind: Literal["pursuit"]
+
+    turn: float
+    """`ω_max`, en radianes por segundo."""
+
+
+@dataclass(frozen=True)
+class ChargeTerm:
+    """La carga: la bala siente la ley de cargas como un cuerpo de masa 1, y la parte
+    normal de la fuerza tuerce su rumbo (V11). No acelera."""
+
+    kind: Literal["charge"]
+
+    charge: float
+    """`q`. Con el signo contrario al de los enemigos, se tuerce hacia ellos."""
+
+
+type PathTerm = (
+    AdvanceTerm | HarmonicTerm | SpinTerm | DragTerm | PursuitTerm | ChargeTerm
+)
+"""Un término de la trayectoria. Los términos se suman."""
+
+
+@dataclass(frozen=True)
+class BirthAnchor:
+    """La trayectoria parte de donde nació la bala."""
+
+    kind: Literal["birth"]
+
+
+@dataclass(frozen=True)
+class FollowAnchor:
+    """La trayectoria parte del jugador de ahora: tus disparos se mueven contigo (V6).
+    Se llama `follow` para no repetir el `kind` del origen `player`."""
+
+    kind: Literal["follow"]
+
+
+@dataclass(frozen=True)
+class EnemyAnchor:
+    """La trayectoria parte del centro de un enemigo: la pone `orbit` en sus hijas, al
+    pegar (P8). Una tarjeta ni la base pueden ponerla."""
+
+    kind: Literal["enemy"]
+
+
+type AnchorSpec = BirthAnchor | FollowAnchor | EnemyAnchor
+"""Desde dónde se mide la trayectoria mientras la bala viaja."""
+
+
+@dataclass(frozen=True)
+class PierceHit:
+    """Sigue igual después de pegar, hasta `count + 1` enemigos distintos (P1)."""
+
+    kind: Literal["pierce"]
+
+    count: int
+    """A cuántos enemigos atraviesa."""
+
+
+@dataclass(frozen=True)
+class PushHit:
+    """Empuja: el golpe le da al enemigo un impulso `J = μ·v·û` en el punto del golpe
+    (P7). Actúa en cada golpe, antes que las demás reacciones."""
+
+    kind: Literal["push"]
+
+    strength: float
+    """`μ`."""
+
+
+@dataclass(frozen=True)
+class BounceHit:
+    """Rebota: renace reflejada en la línea que golpeó, `û' = û − 2(û·n̂)·n̂` (P4)."""
+
+    kind: Literal["bounce"]
+
+    count: int
+    """Cuántas veces rebota."""
+
+
+@dataclass(frozen=True)
+class RefractHit:
+    """Se refracta: cruza la línea y renace torcida por Snell, `sin θ₂ = sin θ₁ / η`.
+    Si no puede refractarse, se refleja (P6)."""
+
+    kind: Literal["refract"]
+
+    count: int
+    """Cuántas veces se refracta."""
+
+    eta: float
+    """`η`: con `η > 1` se tuerce hacia la normal, y con `η < 1` se abre."""
+
+
+@dataclass(frozen=True)
+class ChainHit:
+    """Salta: renace hacia el enemigo más cercano al golpe que no golpeó, si está a
+    menos de `radius` (P5). Sin vecino, se pasa a la reacción siguiente."""
+
+    kind: Literal["chain"]
+
+    count: int
+    """Cuántas veces salta."""
+
+    radius: float
+    """`ρ`, en unidades del plano."""
+
+
+@dataclass(frozen=True)
+class OrbitHit:
+    """Orbita: renace girando en torno al enemigo a `1,2·radio` de su centro, y le quita
+    una línea por vuelta hasta que muere o se cumplen `seconds` (P8)."""
+
+    kind: Literal["orbit"]
+
+    count: int
+    """Cuántas veces puede quedarse orbitando."""
+
+    omega: float
+    """`Ω`, la velocidad angular de la órbita, en radianes por segundo."""
+
+    seconds: float
+    """Cuánto dura la órbita."""
+
+
+@dataclass(frozen=True)
+class SplitHit:
+    """Se divide: si la bala no siguió, suelta `count` hijas en `Cₘ` alrededor de su
+    dirección, hasta `depth` divisiones en su linaje (P3)."""
+
+    kind: Literal["split"]
+
+    count: int
+    """`m`, cuántas hijas."""
+
+    depth: int
+    """`d`, cuántas veces se divide un linaje. Se cuenta con las divisiones, no con la
+    generación: una bala que rebotó todavía se divide."""
+
+
+type HitSpec = (
+    PushHit | PierceHit | BounceHit | RefractHit | ChainHit | OrbitHit | SplitHit
+)
+"""Una reacción al pegar, en el orden fijo del ADR 0034."""
+
+
+@dataclass(frozen=True)
+class VanishEnd:
+    """Desaparece al terminar."""
+
+    kind: Literal["vanish"]
+
+
+@dataclass(frozen=True)
+class BurstEnd:
+    """Estalla: al terminar, suelta `count` puntos en `Cₘ` desde donde está (T2). Sus
+    hijas terminan con `vanish`."""
+
+    kind: Literal["burst"]
+
+    count: int
+    """`m`."""
+
+
+@dataclass(frozen=True)
+class ReturnEnd:
+    """Vuelve: al terminar, renace derecho hacia donde vas a estar, a la rapidez media
+    de su viaje, y desaparece al tocarte (T3)."""
+
+    kind: Literal["return"]
+
+
+@dataclass(frozen=True)
+class WrapEnd:
+    """Reaparece: al terminar, renace en el punto opuesto del círculo de su alcance,
+    `2·centro − p`, con el mismo `û`, y lo cruza entero otra vez (T5)."""
+
+    kind: Literal["wrap"]
+
+    count: int
+    """`w`, cuántas veces reaparece."""
+
+
+type EndSpec = VanishEnd | BurstEnd | ReturnEnd | WrapEnd
+"""Qué pasa cuando la bala llega a su alcance o a su duración."""
+
+
+@dataclass(frozen=True)
+class TrailSpec:
+    """El rastro: cada `gap` segundos, la bala deja un punto quieto (T6)."""
+
+    gap: float
+    """Segundos entre un punto y el siguiente. Con 0, no hay rastro."""
+
+    lifetime: float
+    """Cuánto dura cada punto del rastro, en segundos."""
+
+
+@dataclass(frozen=True)
 class PayloadSpec:
     """Lo que viaja: el punto que dispara el arma (ADR 0029 y 0033)."""
 
     size: float
-    """El radio del proyectil, en unidades del plano. Con 0, es un punto."""
+    """El radio del punto al nacer, en unidades del plano. Con 0, es un punto."""
+
+    growth: float
+    """Cuánto crece su radio por segundo (V12)."""
 
     lines: int
-    """Cuántas líneas quita un golpe."""
-
-    pierce: int
-    """A cuántos enemigos atraviesa un proyectil antes de desaparecer."""
+    """Cuántas líneas quita un golpe (P2)."""
 
 
 @dataclass(frozen=True)
 class WeaponSpec:
-    """Un arma: una función del punto, con tres términos en un marco y sus operadores
-    (ADR 0029 y 0033).
+    """Un arma: una función del punto, escrita por momentos (ADR 0033 y 0034).
 
-    La posición de lo que dispara es una función pura de este `spec` y del tiempo
+    En modo fórmula, la posición es una función pura de este `spec` y del tiempo
     (`world/terms.py`). Mejorar el arma es reemplazar su `spec`.
     """
 
     title: str
     """Su nombre, como se muestra al jugador."""
 
-    kind: Literal["projectile"]
-    """Qué dispara. Todo ataque es un punto (ADR 0033)."""
+    birth: BirthSpec
+    """Nace."""
 
-    frame: Literal["cartesian", "polar"]
-    """El marco, con el origen donde se disparó: cartesiano, o polar, en que el radio
-    gira con `Ω`."""
+    path: tuple[PathTerm, ...]
+    """Viaja: los términos de la trayectoria, sumados, en orden canónico."""
 
-    aim: Literal["nearest", "motion"]
-    """Hacia dónde apunta `û`: al enemigo más cercano, con anticipación, o hacia donde
-    se mueve el jugador."""
+    anchor: AnchorSpec
+    """Desde dónde se mide la trayectoria."""
 
-    advance: AdvanceSpec
-    """El avance, `a(t)`."""
+    hit: tuple[HitSpec, ...]
+    """Pega: las reacciones, en el orden fijo del ADR 0034."""
 
-    harmonics: tuple[HarmonicSpec, ...]
-    """Los armónicos, sumados."""
+    end: EndSpec
+    """Termina."""
 
-    spin: float
-    """`Ω`, el giro en el marco polar, en radianes por segundo. 0 si no gira."""
-
-    copies: int
-    """`Cₙ`: cuántas copias rotadas `2π/n`. 1 es solo el arma."""
-
-    mirror: bool
-    """Si suma una copia reflejada respecto de `û`."""
-
-    parallel: float
-    """La paralela: dos copias a `±d` por la normal. 0 si no hay."""
+    trail: TrailSpec
+    """El rastro."""
 
     payload: PayloadSpec
     """Lo que viaja."""
 
-    cooldown: float
-    """Segundos entre un disparo y el siguiente."""
-
     reach: float
-    """El alcance: el punto desaparece cuando su avance llega aquí, en unidades del
+    """El alcance: la bala termina a esta distancia de donde nació, en unidades del
     plano."""
+
+    lifetime: float
+    """La duración, en segundos: la bala termina con lo primero que pase, el alcance o
+    la duración. Con 0, no tiene."""
 
     tau: float
     """`τ`, en segundos: la constante de `d/dt` y `∫dt`, que deja las unidades en largo."""
@@ -680,18 +1212,82 @@ class ExperienceSpec:
 
 @dataclass(frozen=True)
 class KnobChange:
-    """Una perilla: cambia un número del arma (ADR 0029, M1)."""
+    """Una perilla: cambia un número del arma (ADR 0029, M1, y ADR 0034)."""
 
     kind: Literal["knob"]
 
     field: str
-    """La ruta del campo en `WeaponSpec`, como `"cooldown"` o `"advance.coefficient"`."""
+    """La ruta del número: el momento, el `kind` y el campo, como
+    `"path.advance.coefficients"` o `"birth.cadence.seconds"`, o un campo directo, como
+    `"reach"`. En una lista, cambia todos los elementos de ese `kind`; sobre una lista de
+    números, cada uno."""
 
-    op: Literal["add", "mul"]
-    """Si el valor se suma o multiplica. Un campo entero queda entero, redondeado."""
+    op: Literal["add", "mul", "set"]
+    """Si el valor se suma, multiplica o pone. Un campo entero queda entero, redondeado.
+    Una perilla `set` se elige una vez por campo."""
 
     values: tuple[float, ...]
     """Los valores posibles. La mano elige uno con la `Random` del mundo."""
+
+
+type AddElement = PathTerm | CopySpec | HitSpec
+"""Lo que una tarjeta `add` suma a una lista: a `path`, a `birth.copies` o a `hit`."""
+
+
+@dataclass(frozen=True)
+class AddChange:
+    """Suma elementos a las listas del arma (ADR 0034)."""
+
+    kind: Literal["add"]
+
+    elements: tuple[AddElement, ...]
+    """La plantilla: lo que suma, cada uno a su lista. El rizo (V8) suma tres."""
+
+    field: str
+    """El número de los elementos que reemplaza el valor por semilla. `""`: ninguno."""
+
+    values: tuple[float, ...]
+    """Los valores posibles. Sin `field`, `[0]`."""
+
+    lifetime: float
+    """La duración que deja si el arma no tiene una. 0: no la toca."""
+
+
+type SetValue = AimSpec | CadenceSpec | OriginSpec | SpreadSpec | AnchorSpec | EndSpec
+"""Un valor único del arma. Su `kind` dice en qué campo va."""
+
+
+@dataclass(frozen=True)
+class SetChange:
+    """Pone un valor único del arma (ADR 0034). Lo que se excluye se elige una vez por
+    arma."""
+
+    kind: Literal["set"]
+
+    value: SetValue
+    """La plantilla del valor."""
+
+    field: str
+    """El número del valor que reemplaza el valor por semilla. `""`: ninguno."""
+
+    values: tuple[float, ...]
+    """Los valores posibles. Sin `field`, `[0]`."""
+
+    lifetime: float
+    """La duración que deja si el arma no tiene una. 0: no la toca."""
+
+
+@dataclass(frozen=True)
+class OperatorChange:
+    """`d/dt` o `∫dt` sobre los avances del arma (ADR 0029, M3)."""
+
+    kind: Literal["operator"]
+
+    operator: Literal["derive", "integrate"]
+    """Cuál."""
+
+    lifetime: float
+    """La duración que deja si el arma no tiene una. 0: no la toca."""
 
 
 @dataclass(frozen=True)
@@ -703,12 +1299,14 @@ class NewWeaponChange:
 
 @dataclass(frozen=True)
 class PlayerChange:
-    """Una mejora fuera del ataque: cambia al jugador o sus usos de reroll y banish."""
+    """Una mejora fuera del ataque: cambia al jugador, sus anillos o sus usos de reroll y
+    banish."""
 
     kind: Literal["player"]
 
-    field: Literal["speed", "radius", "charge", "rerolls", "banishes"]
-    """Lo que cambia: un campo de `PlayerSpec`, o los usos que quedan."""
+    field: Literal["speed", "radius", "charge", "rerolls", "banishes", "rings", "burst"]
+    """Lo que cambia: un campo de `PlayerSpec`, los usos que quedan, los anillos que
+    llevas o cuántas veces tomaste el reventón."""
 
     op: Literal["add", "mul"]
     """Si el valor se suma o multiplica. Los usos quedan enteros, redondeados."""
@@ -717,8 +1315,62 @@ class PlayerChange:
     """Los valores posibles. La mano elige uno con la `Random` del mundo."""
 
 
-type CardChange = KnobChange | NewWeaponChange | PlayerChange
+type CardChange = (
+    KnobChange | AddChange | SetChange | OperatorChange | NewWeaponChange | PlayerChange
+)
 """Lo que cambia una tarjeta, elegido por su `kind`."""
+
+
+@dataclass(frozen=True)
+class NoPrice:
+    """No cobra nada."""
+
+    kind: Literal["none"]
+
+
+@dataclass(frozen=True)
+class BudgetPrice:
+    """Trae más enemigos: multiplica el presupuesto de las secciones que quedan."""
+
+    kind: Literal["budget"]
+
+    factor: float
+    """Por cuánto. Dos precios de estos se multiplican."""
+
+
+@dataclass(frozen=True)
+class EnemyPrice:
+    """Cambia a todos los enemigos, también a los vivos, por el resto de la partida.
+    Menos que 1 los frena: es un regalo, no un cobro."""
+
+    kind: Literal["enemy"]
+
+    speed: float
+    """Multiplica la rapidez de los que persiguen."""
+
+    cadence: float
+    """Multiplica la cadencia de sus ataques."""
+
+    sides: float
+    """Carga el mazo hacia los de más lados, como `Danger.sides`."""
+
+
+@dataclass(frozen=True)
+class TimedPrice:
+    """Como `EnemyPrice`, pero dura unos compases."""
+
+    kind: Literal["timed"]
+
+    bars: float
+    """Cuántos compases dura, desde que tomas la tarjeta."""
+
+    speed: float
+    cadence: float
+    sides: float
+
+
+type PriceSpec = NoPrice | BudgetPrice | EnemyPrice | TimedPrice
+"""Lo que cobra una tarjeta (ADR 0029, M8), elegido por su `kind`."""
 
 
 @dataclass(frozen=True)
@@ -732,8 +1384,9 @@ class CardSpec:
     symbol: str
     """El símbolo grande del frente, como `v × 1,25`."""
 
-    family: Literal["knob", "term", "operator", "weapon", "player"]
-    """El tipo que muestra el frente: perilla, suma, operador, arma nueva o jugador."""
+    family: Literal["knob", "term", "rule", "operator", "weapon", "player"]
+    """El tipo que muestra el frente: perilla, suma, regla (una `set`), operador, arma
+    nueva o jugador."""
 
     weapons: tuple[str, ...]
     """Las armas a las que sirve, de `"f1"` a `"f4"`. Vacío: a toda arma que tengas."""
@@ -741,8 +1394,8 @@ class CardSpec:
     change: CardChange
     """Lo que cambia."""
 
-    shape: bool
-    """Si cambia la clase de forma del arma. La mano favorece a estas."""
+    price: PriceSpec
+    """Lo que cobra. Va en el reverso."""
 
 
 @dataclass(frozen=True)
@@ -772,6 +1425,12 @@ class Balance:
 
     player: PlayerSpec
     """El jugador."""
+
+    rings: RingsSpec
+    """Los anillos de protección."""
+
+    burst: BurstSpec
+    """El anillo que revienta."""
 
     charges: ChargesSpec
     """La ley de cargas entre enemigos y con el jugador."""
@@ -813,6 +1472,8 @@ class Balance:
 # >>> datos (lo genera poe balance-importar)
 BALANCE = Balance(
     player=PlayerSpec(speed=240.0, radius=12.0, charge=-14.0),
+    rings=RingsSpec(spacing=7.0, invulnerability=1.2),
+    burst=BurstSpec(radius=190.0, growth=0.25, speed=420.0, mass=12.0),
     charges=ChargesSpec(
         k=171000.0,
         cutoff=150.0,
@@ -1135,6 +1796,70 @@ BALANCE = Balance(
             ),
             split_into="",
         ),
+        "boss": EnemySpec(
+            shape=NestedShape(
+                kind="nested",
+                layers=(
+                    LayerSpec(
+                        sides=128, scale=1.0, holds=0.4, brood="triangle", count=4
+                    ),
+                    LayerSpec(
+                        sides=84, scale=0.77, holds=0.4, brood="hexagon", count=6
+                    ),
+                    LayerSpec(sides=52, scale=0.55, holds=0.4, brood="square", count=6),
+                    LayerSpec(
+                        sides=28, scale=0.35, holds=0.3, brood="triangle", count=5
+                    ),
+                    LayerSpec(sides=8, scale=0.16, holds=0.0, brood="", count=0),
+                ),
+            ),
+            radius=180.0,
+            speed=200.0,
+            friction=2.0,
+            spin=0.25,
+            anchored=False,
+            phantom=False,
+            solitary=True,
+            charge_per_line=0.1,
+            mass_per_line=5.0,
+            patterns=(
+                OrbitSpec(
+                    kind="orbit",
+                    radius=300.0,
+                    stiffness=5.0,
+                    tangential=50.0,
+                    follow=False,
+                ),
+            ),
+            threat=400.0,
+            actions=(
+                BarrageSpec(
+                    kind="barrage",
+                    speed=230.0,
+                    warning=0.5,
+                    max_distance=620.0,
+                    clearance=60.0,
+                    phases=(
+                        BarragePhase(
+                            arms=17, turn=0.13, mirror=False, hits=6, bars=2.0, rest=0.5
+                        ),
+                        BarragePhase(
+                            arms=20, turn=0.22, mirror=False, hits=7, bars=2.0, rest=0.5
+                        ),
+                        BarragePhase(
+                            arms=13, turn=0.1, mirror=True, hits=6, bars=2.0, rest=0.5
+                        ),
+                        BarragePhase(
+                            arms=22, turn=0.2, mirror=False, hits=8, bars=2.0, rest=0.5
+                        ),
+                        BarragePhase(
+                            arms=17, turn=0.13, mirror=True, hits=8, bars=3.0, rest=0.5
+                        ),
+                    ),
+                ),
+            ),
+            split_into="",
+        ),
     },
     spawning=SpawningSpec(
         distance=800.0, max_per_step=4, formation_gap=20.0, formation_size=(3, 6)
@@ -1163,7 +1888,7 @@ BALANCE = Balance(
                 kind="build",
                 bars=24.0,
                 budget_start=1.0,
-                budget_end=2.0,
+                budget_end=1.6,
                 burst=0.0,
                 layers=(1, 3),
                 deck=(
@@ -1180,7 +1905,7 @@ BALANCE = Balance(
                 bars=8.0,
                 budget_start=0.0,
                 budget_end=0.0,
-                burst=30.0,
+                burst=13.0,
                 layers=(3, 3),
                 deck=(
                     DeckEntry(enemy="hexagon", weight=1.0),
@@ -1233,7 +1958,7 @@ BALANCE = Balance(
                 bars=8.0,
                 budget_start=0.0,
                 budget_end=0.0,
-                burst=50.0,
+                burst=24.0,
                 layers=(3, 3),
                 deck=(
                     DeckEntry(enemy="hexagon", weight=1.0),
@@ -1246,6 +1971,17 @@ BALANCE = Balance(
                     DeckEntry(enemy="divider", weight=0.5),
                 ),
                 formations=("ring", "line", "cluster"),
+            ),
+            SectionSpec(
+                name="jefe",
+                kind="wave",
+                bars=8.0,
+                budget_start=0.0,
+                budget_end=0.0,
+                burst=400.0,
+                layers=(3, 3),
+                deck=(DeckEntry(enemy="boss", weight=1.0),),
+                formations=("single",),
             ),
             SectionSpec(
                 name="infinito",
@@ -1269,9 +2005,8 @@ BALANCE = Balance(
                 formations=("single", "ring", "line", "cluster"),
             ),
         ),
-        endless=EndlessSpec(
-            doubling=16.0, step=0.25, speed_cap=1.5, cadence_cap=2.0, sides_cap=2.0
-        ),
+        endless=EndlessSpec(doubling=16.0, step=0.25, speed_cap=1.9),
+        overtime=OvertimeSpec(patience=16.0, rise=4.0),
     ),
     merge=MergeSpec(
         enemy="star", count=5, into="red_star", beats=3, release=1.5, fade_beats=1.0
@@ -1281,23 +2016,26 @@ BALANCE = Balance(
     ),
     weapon=WeaponSpec(
         title="Punto",
-        kind="projectile",
-        frame="cartesian",
-        aim="nearest",
-        advance=AdvanceSpec(coefficient=300.0, degree=1),
-        harmonics=(),
-        spin=0.0,
-        copies=1,
-        mirror=False,
-        parallel=0.0,
-        payload=PayloadSpec(size=0.0, lines=1, pierce=0),
-        cooldown=0.6,
+        birth=BirthSpec(
+            aim=RankedAim(kind="ranked", order="nearest"),
+            cadence=CooldownCadence(kind="cooldown", seconds=0.35),
+            origin=PlayerOrigin(kind="player"),
+            spread=SingleSpread(kind="single"),
+            copies=(),
+        ),
+        path=(AdvanceTerm(kind="advance", axis="along", coefficients=(0.0, 450.0)),),
+        anchor=BirthAnchor(kind="birth"),
+        hit=(),
+        end=VanishEnd(kind="vanish"),
+        trail=TrailSpec(gap=0.0, lifetime=2.0),
+        payload=PayloadSpec(size=6.0, growth=0.0, lines=1),
         reach=700.0,
+        lifetime=0.0,
         tau=0.5,
     ),
     enemy_bullet=EnemyBulletSpec(speed=330.0, radius=4.0),
     regrow=RegrowSpec(fade=0.4),
-    experience=ExperienceSpec(charge=3.0, friction=3.0, base=6.0, exponent=1.5),
+    experience=ExperienceSpec(charge=3.0, friction=3.0, base=1.5, exponent=1.1),
     level_up=LevelUpSpec(
         freeze_steps=12, hand_size=3, max_weapons=4, rerolls=1, banishes=1
     ),
@@ -1308,17 +2046,828 @@ BALANCE = Balance(
             family="knob",
             weapons=(),
             change=KnobChange(
-                kind="knob", field="advance.coefficient", op="mul", values=(1.25,)
+                kind="knob", field="path.advance.coefficients", op="mul", values=(1.25,)
             ),
-            shape=False,
+            price=NoPrice(kind="none"),
         ),
         "point_cooldown": CardSpec(
             title="Disparar más seguido",
             symbol="cooldown × 0,8",
             family="knob",
             weapons=(),
-            change=KnobChange(kind="knob", field="cooldown", op="mul", values=(0.8,)),
-            shape=False,
+            change=KnobChange(
+                kind="knob", field="birth.cadence.seconds", op="mul", values=(0.8,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "spread_rotated": CardSpec(
+            title="Repartir en la vuelta",
+            symbol="R(2π/n)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RotatedSpread(kind="rotated", count=2),
+                field="count",
+                values=(2.0, 3.0, 4.0),
+                lifetime=0.0,
+            ),
+            price=BudgetPrice(kind="budget", factor=1.06),
+        ),
+        "spread_sectors": CardSpec(
+            title="Un disparo por sector",
+            symbol="2π/n por sector",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=SectorsSpread(kind="sectors", count=3),
+                field="count",
+                values=(3.0, 4.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "spread_fan": CardSpec(
+            title="Abrir en abanico",
+            symbol="α/(n − 1)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=FanSpread(kind="fan", count=3, width=0.6),
+                field="count",
+                values=(3.0, 5.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "copy_parallel": CardSpec(
+            title="Disparar en paralelo",
+            symbol="± d·n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(ParallelCopy(kind="parallel", distance=12.0),),
+                field="distance",
+                values=(12.0, 16.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "copy_mirror": CardSpec(
+            title="Reflejar",
+            symbol="y → −y",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(MirrorCopy(kind="mirror"),),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "aim_step": CardSpec(
+            title="Girar cada disparo",
+            symbol="θ + ψ",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=StepAim(kind="step", angle=2.399963229728653),
+                field="angle",
+                values=(2.399963229728653, 2.5132741228718345, 2.356194490192345),
+                lifetime=0.0,
+            ),
+            price=BudgetPrice(kind="budget", factor=0.85),
+        ),
+        "aim_farthest": CardSpec(
+            title="Apuntar al más lejano",
+            symbol="máx |d|",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RankedAim(kind="ranked", order="farthest"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "aim_lines": CardSpec(
+            title="Apuntar al más entero",
+            symbol="máx líneas",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RankedAim(kind="ranked", order="most_lines"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "aim_threat": CardSpec(
+            title="Apuntar al más peligroso",
+            symbol="máx threat",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RankedAim(kind="ranked", order="threat"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "aim_centroid": CardSpec(
+            title="Apuntar al medio del grupo",
+            symbol="Σp / N",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=CentroidAim(kind="centroid", radius=400.0),
+                field="radius",
+                values=(400.0, 550.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "cadence_moving": CardSpec(
+            title="Disparar al moverte",
+            symbol="cooldown·(1 − s/2)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=MotionCadence(kind="motion", seconds=0.5, rate=-0.5),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "cadence_still": CardSpec(
+            title="Disparar quieto",
+            symbol="cooldown·(1 + s)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=MotionCadence(kind="motion", seconds=0.18, rate=1.0),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "cadence_rhythm": CardSpec(
+            title="Disparar al ritmo",
+            symbol="E(k, 16)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=RhythmCadence(kind="rhythm", hits=6),
+                field="hits",
+                values=(6.0, 7.0, 9.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "origin_last_hit": CardSpec(
+            title="Nacer en el último golpe",
+            symbol="p₀ ← golpe",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=LastHitOrigin(kind="last_hit", window=0.8),
+                field="window",
+                values=(0.8, 1.2),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "rotated_more": CardSpec(
+            title="Una copia más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.rotated.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "sectors_more": CardSpec(
+            title="Un sector más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.sectors.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "fan_more": CardSpec(
+            title="Un punto más en el abanico",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.fan.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "fan_wider": CardSpec(
+            title="Abrir más el abanico",
+            symbol="α × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.spread.fan.width", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "parallel_wider": CardSpec(
+            title="Separar los rieles",
+            symbol="d × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob",
+                field="birth.copies.parallel.distance",
+                op="mul",
+                values=(1.25,),
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "centroid_wider": CardSpec(
+            title="Mirar más lejos",
+            symbol="ρ × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.aim.centroid.radius", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "rhythm_more": CardSpec(
+            title="Un golpe más en el compás",
+            symbol="k + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.cadence.rhythm.hits", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "wave_normal": CardSpec(
+            title="Ondular",
+            symbol="A·sin(kt)·n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    HarmonicTerm(
+                        kind="harmonic", axis="normal", amplitude=30.0, k=8.0, phase=0.0
+                    ),
+                ),
+                field="k",
+                values=(8.0, 12.0, 16.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "wave_along": CardSpec(
+            title="Avanzar a tirones",
+            symbol="A·sin(kt)·û",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    HarmonicTerm(
+                        kind="harmonic", axis="along", amplitude=40.0, k=8.0, phase=0.0
+                    ),
+                ),
+                field="k",
+                values=(8.0, 12.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "spin": CardSpec(
+            title="Girar",
+            symbol="R(Ωt)",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(SpinTerm(kind="spin", omega=2.0),),
+                field="omega",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "derive": CardSpec(
+            title="Derivar",
+            symbol="d/dt",
+            family="operator",
+            weapons=(),
+            change=OperatorChange(kind="operator", operator="derive", lifetime=3.0),
+            price=EnemyPrice(kind="enemy", speed=0.94, cadence=1.0, sides=1.0),
+        ),
+        "integrate": CardSpec(
+            title="Integrar",
+            symbol="∫dt",
+            family="operator",
+            weapons=(),
+            change=OperatorChange(kind="operator", operator="integrate", lifetime=0.0),
+            price=EnemyPrice(kind="enemy", speed=1.04, cadence=1.0, sides=1.0),
+        ),
+        "anchor_follow": CardSpec(
+            title="Anclar a ti",
+            symbol="p₀ = @(t)",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=FollowAnchor(kind="follow"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "boomerang": CardSpec(
+            title="Ir y volver",
+            symbol="− c·t²·û",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    AdvanceTerm(
+                        kind="advance", axis="along", coefficients=(0.0, 0.0, -60.0)
+                    ),
+                ),
+                field="coefficients[2]",
+                values=(-60.0, -90.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "loop": CardSpec(
+            title="Hacer rulos",
+            symbol="R·(−sin kt, 1 − cos kt)",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    HarmonicTerm(
+                        kind="harmonic",
+                        axis="along",
+                        amplitude=30.0,
+                        k=14.0,
+                        phase=3.141592653589793,
+                    ),
+                    HarmonicTerm(
+                        kind="harmonic",
+                        axis="normal",
+                        amplitude=30.0,
+                        k=14.0,
+                        phase=-1.5707963267948966,
+                    ),
+                    HarmonicTerm(
+                        kind="harmonic",
+                        axis="normal",
+                        amplitude=30.0,
+                        k=0.0,
+                        phase=1.5707963267948966,
+                    ),
+                ),
+                field="k",
+                values=(14.0, 20.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "curve": CardSpec(
+            title="Curvar",
+            symbol="c·t²·n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(
+                    AdvanceTerm(
+                        kind="advance", axis="normal", coefficients=(0.0, 0.0, 60.0)
+                    ),
+                ),
+                field="coefficients[2]",
+                values=(60.0, -60.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "pursuit": CardSpec(
+            title="Perseguir",
+            symbol="ω ≤ ωmáx",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(PursuitTerm(kind="pursuit", turn=2.0),),
+                field="turn",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "charge": CardSpec(
+            title="Cargar el punto",
+            symbol="q",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(ChargeTerm(kind="charge", charge=-3.0),),
+                field="charge",
+                values=(-3.0, -5.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "drag": CardSpec(
+            title="Frenar",
+            symbol="v·τ·(1 − e^(−t/τ))",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(DragTerm(kind="drag", tau=0.8),),
+                field="tau",
+                values=(0.8, 1.2),
+                lifetime=3.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "wave_wider": CardSpec(
+            title="Ondular más ancho",
+            symbol="A × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.harmonic.amplitude", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "spin_faster": CardSpec(
+            title="Girar más rápido",
+            symbol="Ω × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.spin.omega", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "pursuit_sharper": CardSpec(
+            title="Perseguir más cerrado",
+            symbol="ω × 1,5",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.pursuit.turn", op="mul", values=(1.5,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "charge_stronger": CardSpec(
+            title="Cargar más el punto",
+            symbol="q × 1,5",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="path.charge.charge", op="mul", values=(1.5,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "grow": CardSpec(
+            title="Crecer al viajar",
+            symbol="s + c·t",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="payload.growth", op="add", values=(6.0, 10.0)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "trail": CardSpec(
+            title="Dejar un rastro",
+            symbol="· · ·",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="trail.gap", op="set", values=(0.15, 0.25)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "trail_denser": CardSpec(
+            title="Rastro más denso",
+            symbol="Δ × 0,8",
+            family="knob",
+            weapons=(),
+            change=KnobChange(kind="knob", field="trail.gap", op="mul", values=(0.8,)),
+            price=NoPrice(kind="none"),
+        ),
+        "trail_longer": CardSpec(
+            title="Rastro más largo",
+            symbol="L × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="trail.lifetime", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "reach_longer": CardSpec(
+            title="Llegar más lejos",
+            symbol="alcance × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(kind="knob", field="reach", op="mul", values=(1.25,)),
+            price=NoPrice(kind="none"),
+        ),
+        "push": CardSpec(
+            title="Empujar",
+            symbol="J = μ·v·û",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(PushHit(kind="push", strength=0.5),),
+                field="strength",
+                values=(0.5, 1.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "pierce": CardSpec(
+            title="Atravesar",
+            symbol="atraviesa n",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(PierceHit(kind="pierce", count=1),),
+                field="count",
+                values=(1.0, 2.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "bounce": CardSpec(
+            title="Rebotar",
+            symbol="û − 2(û·n̂)n̂",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(BounceHit(kind="bounce", count=1),),
+                field="count",
+                values=(1.0, 2.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "refract": CardSpec(
+            title="Refractarse",
+            symbol="sin θ₂ = sin θ₁ / η",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(RefractHit(kind="refract", count=2, eta=1.3),),
+                field="eta",
+                values=(1.3, 0.8),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "chain": CardSpec(
+            title="Saltar al vecino",
+            symbol="→ vecino ≤ ρ",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(ChainHit(kind="chain", count=2, radius=150.0),),
+                field="count",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            price=BudgetPrice(kind="budget", factor=1.05),
+        ),
+        "orbit": CardSpec(
+            title="Orbitar",
+            symbol="c + ρ·R(Ωt)",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(OrbitHit(kind="orbit", count=1, omega=6.0, seconds=2.0),),
+                field="seconds",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "split": CardSpec(
+            title="Dividirse al pegar",
+            symbol="2π/m al pegar",
+            family="term",
+            weapons=(),
+            change=AddChange(
+                kind="add",
+                elements=(SplitHit(kind="split", count=2, depth=1),),
+                field="count",
+                values=(2.0, 3.0),
+                lifetime=0.0,
+            ),
+            price=BudgetPrice(kind="budget", factor=1.06),
+        ),
+        "lines_more": CardSpec(
+            title="Quitar una línea más",
+            symbol="líneas + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="payload.lines", op="add", values=(1.0,)
+            ),
+            price=BudgetPrice(kind="budget", factor=1.08),
+        ),
+        "push_harder": CardSpec(
+            title="Empujar más fuerte",
+            symbol="μ × 1,5",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.push.strength", op="mul", values=(1.5,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "pierce_more": CardSpec(
+            title="Atravesar uno más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.pierce.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "bounce_more": CardSpec(
+            title="Un rebote más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.bounce.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "refract_more": CardSpec(
+            title="Una refracción más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.refract.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "chain_more": CardSpec(
+            title="Un salto más",
+            symbol="n + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.chain.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "chain_wider": CardSpec(
+            title="Saltar más lejos",
+            symbol="ρ × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.chain.radius", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "orbit_longer": CardSpec(
+            title="Orbitar más rato",
+            symbol="T × 1,25",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.orbit.seconds", op="mul", values=(1.25,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "split_more": CardSpec(
+            title="Una hija más",
+            symbol="m + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.split.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "split_deeper": CardSpec(
+            title="Las hijas también se dividen",
+            symbol="d + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="hit.split.depth", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "end_burst": CardSpec(
+            title="Estallar al final",
+            symbol="2π/m al final",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=BurstEnd(kind="burst", count=3),
+                field="count",
+                values=(3.0, 5.0),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "end_return": CardSpec(
+            title="Volver a ti",
+            symbol="→ @",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=ReturnEnd(kind="return"),
+                field="",
+                values=(0.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "end_wrap": CardSpec(
+            title="Reaparecer por el otro lado",
+            symbol="p → 2c − p",
+            family="rule",
+            weapons=(),
+            change=SetChange(
+                kind="set",
+                value=WrapEnd(kind="wrap", count=1),
+                field="count",
+                values=(1.0,),
+                lifetime=0.0,
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "burst_more": CardSpec(
+            title="Un punto más al estallar",
+            symbol="m + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="end.burst.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "wrap_more": CardSpec(
+            title="Una vuelta más",
+            symbol="w + 1",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="end.wrap.count", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
         ),
         "player_speed": CardSpec(
             title="Moverte más rápido",
@@ -1326,7 +2875,7 @@ BALANCE = Balance(
             family="player",
             weapons=(),
             change=PlayerChange(kind="player", field="speed", op="mul", values=(1.1,)),
-            shape=False,
+            price=NoPrice(kind="none"),
         ),
         "player_radius": CardSpec(
             title="Achicar tu círculo",
@@ -1334,7 +2883,7 @@ BALANCE = Balance(
             family="player",
             weapons=(),
             change=PlayerChange(kind="player", field="radius", op="mul", values=(0.9,)),
-            shape=False,
+            price=NoPrice(kind="none"),
         ),
         "player_charge": CardSpec(
             title="Cargarte más",
@@ -1344,7 +2893,71 @@ BALANCE = Balance(
             change=PlayerChange(
                 kind="player", field="charge", op="mul", values=(1.25,)
             ),
-            shape=False,
+            price=NoPrice(kind="none"),
+        ),
+        "overclock": CardSpec(
+            title="Adelantar tu reloj",
+            symbol="cooldown × 0,6",
+            family="knob",
+            weapons=(),
+            change=KnobChange(
+                kind="knob", field="birth.cadence.seconds", op="mul", values=(0.6,)
+            ),
+            price=TimedPrice(kind="timed", bars=8.0, speed=1.3, cadence=1.3, sides=1.0),
+        ),
+        "ring": CardSpec(
+            title="Sumar un anillo",
+            symbol="r₀ + i·Δ",
+            family="player",
+            weapons=(),
+            change=PlayerChange(kind="player", field="rings", op="add", values=(1.0,)),
+            price=NoPrice(kind="none"),
+        ),
+        "ring_burst": CardSpec(
+            title="Reventar al romperse",
+            symbol="r → R",
+            family="player",
+            weapons=(),
+            change=PlayerChange(kind="player", field="burst", op="add", values=(1.0,)),
+            price=NoPrice(kind="none"),
+        ),
+        "rerolls": CardSpec(
+            title="Otra mano más",
+            symbol="manos + 1",
+            family="player",
+            weapons=(),
+            change=PlayerChange(
+                kind="player", field="rerolls", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "banishes": CardSpec(
+            title="Sacar una más",
+            symbol="sacar + 1",
+            family="player",
+            weapons=(),
+            change=PlayerChange(
+                kind="player", field="banishes", op="add", values=(1.0,)
+            ),
+            price=NoPrice(kind="none"),
+        ),
+        "slow_plane": CardSpec(
+            title="Frenar el plano",
+            symbol="d/dt de todo",
+            family="player",
+            weapons=(),
+            change=PlayerChange(kind="player", field="speed", op="mul", values=(0.95,)),
+            price=EnemyPrice(kind="enemy", speed=0.88, cadence=1.0, sides=1.0),
+        ),
+        "raise_stakes": CardSpec(
+            title="Subir la apuesta",
+            symbol="manos + 2",
+            family="player",
+            weapons=(),
+            change=PlayerChange(
+                kind="player", field="rerolls", op="add", values=(2.0,)
+            ),
+            price=EnemyPrice(kind="enemy", speed=1.0, cadence=1.1, sides=1.25),
         ),
         "new_weapon": CardSpec(
             title="Sumar otro punto",
@@ -1352,7 +2965,7 @@ BALANCE = Balance(
             family="weapon",
             weapons=(),
             change=NewWeaponChange(kind="weapon"),
-            shape=True,
+            price=BudgetPrice(kind="budget", factor=1.12),
         ),
     },
 )

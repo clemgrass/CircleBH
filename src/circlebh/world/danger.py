@@ -1,7 +1,8 @@
-"""El peligro del modo infinito: lo que compra el excedente sobre el tope de cuerpos.
+"""El peligro: cuánto más rápidos, seguidos y complejos son los enemigos en este momento.
 
-Con el tope lleno, el presupuesto que no se puede gastar en cuerpos sube tres
-multiplicadores, cada uno con su tope (decisiones 20 y 74 de la spec de la 0.2.0).
+Sale de dos lugares que se multiplican: el modo infinito (ADR 0037) y los precios de las
+tarjetas (ADR 0029). El mundo lo calcula en cada paso y todos los enemigos lo leen en
+vivo, también los que ya estaban.
 """
 
 import math
@@ -12,20 +13,28 @@ from circlebh.balance import EndlessSpec
 
 @dataclass(frozen=True)
 class Danger:
-    """Multiplicadores que un enemigo recibe al nacer. `1` es como en el tema."""
+    """Multiplicadores sobre todos los enemigos. `1` es como dice su tipo."""
 
     speed: float = 1.0
     """Multiplica la velocidad de los que persiguen: su tope y su empuje."""
 
     cadence: float = 1.0
-    """Multiplica la cadencia de los ataques: sus `cooldown` duran `1/cadence`."""
+    """Multiplica la cadencia de los ataques: su recuperación corre a esta velocidad."""
 
     sides: float = 1.0
     """Carga el mazo hacia los de más lados: cada peso por `(n/3)^(sides − 1)`."""
 
+    def __mul__(self, other: Danger) -> Danger:
+        """Los dos peligros a la vez: cada multiplicador por el suyo."""
+        return Danger(
+            self.speed * other.speed,
+            self.cadence * other.cadence,
+            self.sides * other.sides,
+        )
+
 
 NEUTRAL = Danger()
-"""El peligro de todo enemigo fuera del infinito."""
+"""El peligro de siempre: sin infinito y sin precios."""
 
 
 def danger_at(excess: float, base: float, spec: EndlessSpec) -> Danger:
@@ -33,13 +42,18 @@ def danger_at(excess: float, base: float, spec: EndlessSpec) -> Danger:
 
     El nivel es `ℓ = log₂(1 + E/B₀)`: cuántas veces se duplicó el excedente, medido en
     lo que gana el primer compás. Como `E` crece de forma exponencial, `ℓ` crece parejo
-    en el tiempo, y cada multiplicador, `1 + step·ℓ`, también, hasta su tope.
+    en el tiempo.
     """
-    level = math.log2(1 + excess / base)
+    return danger_of(math.log2(1 + excess / base), spec)
 
-    def capped(cap: float) -> float:
-        return min(cap, 1 + spec.step * level)
 
-    return Danger(
-        capped(spec.speed_cap), capped(spec.cadence_cap), capped(spec.sides_cap)
-    )
+def danger_of(level: float, spec: EndlessSpec) -> Danger:
+    """El peligro del nivel `ℓ`, el del infinito y el de una oleada que se alarga.
+
+    La cadencia y los lados son `1 + step·ℓ`, sin tope. La rapidez se acerca al suyo sin
+    llegar, `1 + (tope − 1)·(1 − 2^(−step·ℓ))`: así un perseguidor nunca pasa de cierta
+    rapidez, y el juego igual se pone más difícil siempre.
+    """
+    rise = spec.step * level
+    speed = 1 + (spec.speed_cap - 1) * -math.expm1(-rise * math.log(2))
+    return Danger(speed, 1 + rise, 1 + rise)

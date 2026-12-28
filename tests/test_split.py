@@ -21,6 +21,7 @@ from circlebh.balance import (
     Balance,
     DeckEntry,
     DirectorSpec,
+    EnemyPrice,
     EnemySpec,
     SectionSpec,
     StarPolygonShape,
@@ -178,10 +179,11 @@ def test_hijos_del_divisor_cuentan_en_la_oleada() -> None:
 
 
 def test_fragmentos_heredan_el_peligro() -> None:
-    # Los hijos de un divisor del infinito son tan peligrosos como su padre.
+    # Los hijos de un divisor son tan peligrosos como su padre desde que nacen.
     world = World(BALANCE, random.Random(0), lethal=False)
+    precio = EnemyPrice(kind="enemy", speed=1.2, cadence=1.5, sides=1.0)
+    world.prices.add(precio, 0.0)
     padre = con_una_linea_de_frente(divisor(), Vector2(150, 0))
-    padre.danger = Danger(speed=1.2, cadence=1.5)
     world.enemies = [padre]
     hijos = [e for e in matar(world, padre) if e.spec is fragmento()]
     assert len(hijos) == 5
@@ -204,6 +206,7 @@ def test_fragmentos_vivos_mantienen_la_oleada() -> None:
         bpm=124.0,
         max_alive=300,
         endless=BALANCE.director.endless,
+        overtime=BALANCE.director.overtime,
         sections=(
             SectionSpec(
                 name="drop",

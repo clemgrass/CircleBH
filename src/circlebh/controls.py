@@ -5,6 +5,7 @@ La intención mide de 0 a 1 y usa las coordenadas de `world`, con Y hacia arriba
 Leer los dispositivos es trabajo de `scenes/`; este módulo solo hace las cuentas.
 """
 
+import re
 from typing import Literal
 
 import pygame
@@ -116,11 +117,15 @@ STICK_STEP = 0.5
 
 class StickSteps:
     """El stick izquierdo como flechas: una orden cada vez que un eje cruza
-    `STICK_STEP` hacia afuera. Mantenerlo inclinado no repite; hay que volver."""
+    `STICK_STEP` hacia afuera. Mantenerlo inclinado no repite; hay que volver.
+
+    Hay uno solo para todo el juego, y lee todos los eventos, también durante la partida.
+    Con uno por menú, el que se abre con el stick inclinado lo supondría centrado, y su
+    primer temblor movería la elección."""
 
     def __init__(self) -> None:
-        self._sides: dict[int, int] = {}
-        """Hacia qué lado está cada eje: −1, 0 o 1."""
+        self._sides: dict[tuple[int, int], int] = {}
+        """Hacia qué lado está cada eje de cada control: −1, 0 o 1."""
 
     def command(self, event: pygame.event.Event) -> HandCommand | None:
         """La orden que da `event`, si es un eje del stick izquierdo que cruzó."""
@@ -135,11 +140,92 @@ class StickSteps:
             return None
         value = axis_to_unit(event.value)
         side = (value >= STICK_STEP) - (value <= -STICK_STEP)
-        before = self._sides.get(event.axis, 0)
-        self._sides[event.axis] = side
+        key = (event.instance_id, event.axis)
+        before = self._sides.get(key, 0)
+        self._sides[key] = side
         if side == 0 or side == before:
             return None
         return commands[0] if side < 0 else commands[1]
+
+
+type MenuCommand = Literal["up", "down", "left", "right", "choose", "back"]
+"""Lo que se puede hacer en un menú."""
+
+MENU_KEYS: dict[int, MenuCommand] = {
+    pygame.K_UP: "up",
+    pygame.K_w: "up",
+    pygame.K_DOWN: "down",
+    pygame.K_s: "down",
+    pygame.K_LEFT: "left",
+    pygame.K_a: "left",
+    pygame.K_RIGHT: "right",
+    pygame.K_d: "right",
+    pygame.K_RETURN: "choose",
+    pygame.K_KP_ENTER: "choose",
+    pygame.K_SPACE: "choose",
+    pygame.K_ESCAPE: "back",
+}
+MENU_BUTTONS: dict[int, MenuCommand] = {
+    pygame.CONTROLLER_BUTTON_DPAD_UP: "up",
+    pygame.CONTROLLER_BUTTON_DPAD_DOWN: "down",
+    pygame.CONTROLLER_BUTTON_DPAD_LEFT: "left",
+    pygame.CONTROLLER_BUTTON_DPAD_RIGHT: "right",
+    pygame.CONTROLLER_BUTTON_A: "choose",
+    pygame.CONTROLLER_BUTTON_B: "back",
+}
+MENU_STICK: dict[HandCommand, MenuCommand] = {
+    "flip_up": "up",
+    "flip_down": "down",
+    "left": "left",
+    "right": "right",
+}
+"""El stick en un menú: `StickSteps` da las órdenes de la mano."""
+
+
+def menu_command(
+    event: pygame.event.Event, moved: HandCommand | None
+) -> MenuCommand | None:
+    """La orden de menú que da una tecla, un botón o el stick, o `None`. `moved` es la
+    que dio el stick con este mismo evento (`StickSteps`)."""
+    if event.type == pygame.KEYDOWN:
+        return MENU_KEYS.get(event.key)
+    if event.type == pygame.CONTROLLERBUTTONDOWN:
+        return MENU_BUTTONS.get(event.button)
+    return MENU_STICK.get(moved) if moved is not None else None
+
+
+def is_pause(event: pygame.event.Event) -> bool:
+    """Si el evento pide pausar: Escape, P o Start, o si la ventana perdió el foco."""
+    if event.type == pygame.KEYDOWN:
+        return event.key in (pygame.K_ESCAPE, pygame.K_p)
+    if event.type == pygame.CONTROLLERBUTTONDOWN:
+        return bool(event.button == pygame.CONTROLLER_BUTTON_START)
+    return bool(event.type == pygame.WINDOWFOCUSLOST)
+
+
+SEED_DIGITS = 10
+"""Las cifras que caben en una semilla escrita: las de 2³² − 1."""
+
+
+def edit_seed(text: str, event: pygame.event.Event) -> str:
+    """La semilla que se está escribiendo, después de una tecla: una cifra se suma y
+    Backspace borra la última. Cualquier otra no la cambia."""
+    if event.type != pygame.KEYDOWN:
+        return text
+    if event.key == pygame.K_BACKSPACE:
+        return text[:-1]
+    # `isdecimal` y no `isdigit`: "²" es un dígito para Python, pero `int` no lo lee.
+    typed = str(event.unicode)
+    if typed.isdecimal() and len(text) < SEED_DIGITS:
+        return text + typed
+    return text
+
+
+def seed_in(text: str) -> str:
+    """La primera semilla que haya en un texto pegado, como el que copia la pantalla
+    final, o vacío si no hay."""
+    found = re.search(r"[0-9]+", text)
+    return found.group()[:SEED_DIGITS] if found else ""
 
 
 def combine(*intents: Vector2) -> Vector2:

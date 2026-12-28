@@ -9,7 +9,6 @@ patrón necesite (por ejemplo, un timer) vive aquí.
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,7 +21,7 @@ from circlebh.balance import (
     PatternSpec,
     SeekSpec,
 )
-from circlebh.world.charges import pair_force, player_force
+from circlebh.world.charges import player_force
 
 if TYPE_CHECKING:
     from circlebh.world.enemy import Enemy
@@ -37,8 +36,9 @@ class Context:
     """En unidades / s, medida en el último paso del jugador."""
     player_charge: float
     charges: ChargesSpec
-    neighbors: Sequence[Enemy]
-    """Los enemigos a menos de `charges.cutoff`. Puede incluir al propio enemigo."""
+    neighbor_force: Vector2
+    """La suma de las fuerzas de sus vecinos. La calcula el enjambre, que ve cada par una
+    sola vez (`swarm.neighbor_forces`)."""
 
 
 class Pattern(ABC):
@@ -72,25 +72,13 @@ class Coulomb(Pattern):
     """
 
     def acceleration(self, enemy: Enemy, context: Context) -> Vector2:
-        # La carga propia se lee una vez: puede depender de sus acciones (decisión 57).
-        charge = enemy.charge
-        force = player_force(
+        pull = player_force(
             enemy.position - context.player_position,
-            charge,
+            enemy.charge,
             context.player_charge,
             context.charges,
         )
-        for other in context.neighbors:
-            if other is enemy:
-                continue
-            force += pair_force(
-                enemy.position - other.position,
-                charge,
-                other.charge,
-                enemy.radius + other.radius,
-                context.charges,
-            )
-        return force / enemy.mass
+        return (context.neighbor_force + pull) / enemy.mass
 
 
 class Orbit(Pattern):

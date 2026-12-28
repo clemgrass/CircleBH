@@ -7,7 +7,8 @@ El mundo decide cuándo hay mano y qué trae; aquí solo se reparte el tiempo y 
 - **La mano:** las tarjetas suben al medio. ← → y A D se mueven, con vuelta; ↑ ↓ y W S
   dan vuelta la elegida, cada una hacia su lado; Enter elige. En el control, la cruceta
   y el stick hacen lo mismo, y el botón de abajo elige.
-- **Al elegir,** bajan, y el juego retoma su velocidad.
+- **Al elegir,** bajan, y el juego retoma su velocidad de a poco: el arranque es el
+  frenado al revés, de 0 a 1 en `hand.resume_seconds` de la configuración (#124).
 
 Mientras la mano está abierta, la escena no avanza ni el mundo ni el tema: vuelven
 juntos, en sincronía. Lo que se oye es la música de la mano, y el tema se escucha a la
@@ -20,13 +21,23 @@ from dataclasses import replace
 
 import pygame
 
-from circlebh.controls import HandCommand, StickSteps, hand_command
+from circlebh.controls import HandCommand, hand_command
 from circlebh.pilot import pick_at_random
 from circlebh.render.cards import CardPose, CardView, HandPose, card_views, draw_hand
 from circlebh.render.palette import Palette
+from circlebh.replay import act
 from circlebh.viewport import Viewport
 from circlebh.world.cards import Offer
-from circlebh.world.clock import STEP, slowdown_rate, slowdown_steps
+from circlebh.world.clock import (
+    STEP,
+    resume_distance,
+    resume_rate,
+    resume_steps,
+    slowdown_distance,
+    slowdown_rate,
+    slowdown_steps,
+    step_fraction,
+)
 from circlebh.world.game import World
 
 RISE_STEPS = round(0.3 / STEP)
@@ -48,14 +59,24 @@ class HandScene:
         demo: bool,
         chooser: random.Random,
         moves: tuple[tuple[float, HandCommand], ...] = (),
+        resume_seconds: float = 0.0,
+        act: Callable[[World, str, int], None] = act,
     ) -> None:
         """`chooser` es la `Random` propia con que la demo elige, sembrada con la
         semilla de la partida. `moves` son órdenes que la demo da en cada mano, a los
-        segundos indicados desde que se abre: las usan las capturas."""
+        segundos indicados desde que se abre: las usan las capturas. `resume_seconds` es
+        cuánto dura el arranque después de elegir. `act` hace lo elegido con la mano del
+        mundo: quien graba la partida pasa el suyo."""
+        self._act = act
         self.demo = demo
         self.chooser = chooser
         self.moves = moves
-        self.stick = StickSteps()
+        # Par: así el arranque recorre un número entero de pasos, y el dibujo empalma
+        # justo con la velocidad normal.
+        self._resume_total = 2 * round(resume_seconds / STEP / 2)
+        """Cuántos pasos de escena dura el arranque."""
+        self._resume_step: int | None = None
+        """Pasos de escena desde que empezó el arranque, o `None` si no hay uno."""
         self.selected = 0
         self._shown: tuple[Offer, ...] = ()
         """La mano que está dibujada. Si el mundo trae otra, se arma de nuevo."""
@@ -87,6 +108,8 @@ class HandScene:
                 self._play_demo(world)
             return False
         if world.freezing > 0:
+            # Si subió otro nivel a medio arranque, manda el frenado.
+            self._resume_step = None
             self._freeze_steps += 1
             total = world.balance.level_up.freeze_steps
             if slowdown_steps(self._freeze_steps, total) > total - world.freezing:
@@ -94,25 +117,58 @@ class HandScene:
                 return True
             return False
         self._freeze_steps = 0
+        if self._resume_step is not None:
+            before = resume_steps(self._resume_step, self._resume_total)
+            self._resume_step += 1
+            after = resume_steps(self._resume_step, self._resume_total)
+            if self._resume_step >= self._resume_total:
+                self._resume_step = None
+            if after == before:
+                return False
         advance()
         return True
 
+    def resume(self) -> None:
+        """Empieza el arranque: el mundo vuelve de a poco a su velocidad."""
+        self._resume_step = 0 if self._resume_total > 0 else None
+
+    def fraction(self, world: World, alpha: float) -> float:
+        """Dónde dibujar entre los dos últimos pasos del mundo, de 0 a 1, si `alpha` es
+        la parte del paso de escena que ya transcurrió (ADR 0038). Con la mano abierta,
+        el mundo se ve quieto donde lo dejó el frenado."""
+        if world.hand:
+            return 0.0
+        if world.freezing > 0:
+            total = world.balance.level_up.freeze_steps
+            distance = slowdown_distance(self._freeze_steps + alpha, total)
+            return step_fraction(distance, total - world.freezing)
+        if self._resume_step is not None:
+            distance = resume_distance(self._resume_step + alpha, self._resume_total)
+            given = resume_steps(self._resume_step, self._resume_total)
+            return step_fraction(distance, given)
+        return alpha
+
     def music_rate(self, world: World) -> float:
         """A qué velocidad se escucha el tema: la del mundo (decisión 16). 1 jugando, la
-        del frenado mientras frena, y 0 con la mano abierta."""
+        del frenado mientras frena, 0 con la mano abierta y la del arranque al volver."""
         if world.hand:
             return 0.0
         if world.freezing > 0:
             return slowdown_rate(
                 self._freeze_steps, world.balance.level_up.freeze_steps
             )
+        if self._resume_step is not None:
+            return resume_rate(self._resume_step, self._resume_total)
         return 1.0
 
-    def handle_event(self, world: World, event: pygame.event.Event) -> None:
-        """Las teclas, los botones y el stick, si la mano está abierta."""
+    def handle_event(
+        self, world: World, event: pygame.event.Event, moved: HandCommand | None
+    ) -> None:
+        """Las teclas, los botones y el stick, si la mano está abierta. `moved` es la
+        orden que dio el stick con este evento."""
         if not world.hand or self.demo:
             return
-        command = hand_command(event) or self.stick.command(event)
+        command = hand_command(event) or moved
         if command is not None:
             self._lay_out(world)
             self.command(world, command)
@@ -131,12 +187,11 @@ class HandScene:
                 direction = -1 if command == "flip_up" else 1
                 self._cards[self.selected] = CardPose(1 - card.face, flip, direction)
             case "choose":
-                world.choose(self.selected)
+                self._act(world, command, self.selected)
                 self._leaving = FALL_STEPS
-            case "reroll":
-                world.reroll()
-            case "banish":
-                world.banish(self.selected)
+                self.resume()
+            case "reroll" | "banish":
+                self._act(world, command, self.selected)
 
     def draw(
         self,

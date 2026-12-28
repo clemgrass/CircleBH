@@ -188,6 +188,44 @@ def test_kind_desconocido_nombra_la_ruta() -> None:
     assert "seek" in error.reason and "coulomb" in error.reason
 
 
+@dataclass(frozen=True)
+class _Lone:
+    kind: Literal["lone"]
+    size: float
+
+
+@dataclass(frozen=True)
+class _LoneHolder:
+    only: _Lone
+
+
+def test_kind_se_revisa_antes_que_los_campos() -> None:
+    # Una dataclass con `kind`, aunque no esté en una unión de varias, dice primero si
+    # es de otra clase: así el error nombra el `kind`, y no un campo que le falta a la
+    # que no es (ADR 0034, un concepto que todavía no se construye).
+    error = falla_en(_LoneHolder, {"only": {"kind": "other"}})
+    assert error.field == "only.kind"
+    assert "lone" in error.reason
+
+
+type _LoneAlias = _Lone
+type _Mixed = _LoneAlias | _Pattern
+
+
+@dataclass(frozen=True)
+class _MixedHolder:
+    item: _Mixed
+
+
+def test_union_de_alias_se_aplana() -> None:
+    # `type SetValue = AimSpec | CadenceSpec`: una unión de alias es la unión de lo que
+    # nombran (ADR 0034).
+    cargado = load(_MixedHolder, {"item": {"kind": "lone", "size": 2}})
+    assert cargado == _MixedHolder(item=_Lone(kind="lone", size=2.0))
+    otro = load(_MixedHolder, {"item": {"kind": "coulomb"}})
+    assert otro == _MixedHolder(item=_Coulomb())
+
+
 def test_patron_sin_kind_nombra_la_ruta() -> None:
     error = falla_en(_Holder, {"patterns": [{"strength": 1}]})
     assert error.field == "patterns[0].kind"

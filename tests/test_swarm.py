@@ -13,9 +13,10 @@ from pygame.math import Vector2
 
 from circlebh.balance import BALANCE, CoulombSpec, EnemySpec, OrbitSpec
 from circlebh.world.actions import Spiral, SpiralState, step_actions
+from circlebh.world.charges import pair_force
 from circlebh.world.clock import STEP
 from circlebh.world.enemy import Enemy
-from circlebh.world.swarm import lattice, separate, step_swarm
+from circlebh.world.swarm import lattice, neighbor_forces, separate, step_swarm
 
 HEXAGON = BALANCE.enemies["hexagon"]
 SOLO_COULOMB = replace(HEXAGON, patterns=(CoulombSpec(),))
@@ -63,6 +64,57 @@ def test_orden_de_la_lista_no_importa(
         assert tuple(copia.position) == pytest.approx(
             tuple(original.position), abs=1e-9
         )
+
+
+@given(
+    cuerpos=st.lists(
+        st.tuples(
+            coordenada,
+            coordenada,
+            st.sampled_from(["hexagon", "circle", "regenerator", "boss"]),
+        ),
+        max_size=12,
+    )
+)
+def test_las_fuerzas_son_las_de_todos_contra_todos(
+    cuerpos: list[tuple[float, float, str]],
+) -> None:
+    # Cada par se calcula una vez y se le da a los dos, con signo contrario. El oráculo
+    # suma, para cada uno, la fuerza de todos los demás, sin grilla.
+    charges = BALANCE.charges
+    enemies = [Enemy(BALANCE.enemies[n], Vector2(x, y)) for x, y, n in cuerpos]
+    for enemy, force in zip(enemies, neighbor_forces(enemies, charges), strict=True):
+        esperada = Vector2()
+        for other in enemies:
+            if other is not enemy:
+                esperada += pair_force(
+                    enemy.position - other.position,
+                    enemy.charge,
+                    other.charge,
+                    enemy.radius + other.radius,
+                    charges,
+                )
+        assert tuple(force) == pytest.approx(tuple(esperada), rel=1e-9, abs=1e-6)
+
+
+def test_uno_solo_no_siente_fuerza() -> None:
+    solo = Enemy(SOLO_COULOMB, Vector2(50, 0))
+    assert neighbor_forces([solo], BALANCE.charges) == [Vector2()]
+    assert neighbor_forces([], BALANCE.charges) == []
+
+
+def test_un_cuerpo_grande_aparta_antes_de_tocar() -> None:
+    # El núcleo del jefe llega más lejos que el corte de la ley de cargas. Si la grilla
+    # no lo viera, el enjambre entraría en su cuerpo, y lo sacaría la red de seguridad.
+    boss = replace(BALANCE.enemies["boss"], patterns=())
+    nucleo = BALANCE.charges.core_reach * (boss.radius + HEXAGON.radius)
+    assert nucleo > BALANCE.charges.cutoff
+    cerca = Enemy(SOLO_COULOMB, Vector2(nucleo - 10, 0))
+    lejos = Enemy(SOLO_COULOMB, Vector2(-nucleo - 10, 0))
+    assert paso([Enemy(boss, Vector2()), cerca, lejos]) == 0
+    assert cerca.velocity.x > 0
+    # Borde: donde termina el núcleo, ya no lo siente.
+    assert lejos.velocity == Vector2()
 
 
 def test_solo_entran_los_vivos() -> None:

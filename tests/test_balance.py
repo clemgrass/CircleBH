@@ -10,7 +10,15 @@ from types import ModuleType
 import pytest
 
 import circlebh.balance
-from circlebh.balance import BALANCE, Balance, CoulombSpec, PlayerSpec, SeekSpec
+from circlebh.balance import (
+    BALANCE,
+    AdvanceTerm,
+    Balance,
+    CooldownCadence,
+    CoulombSpec,
+    PlayerSpec,
+    SeekSpec,
+)
 from circlebh.balance_tools import (
     check,
     differences,
@@ -105,20 +113,44 @@ def test_chequeo_nombra_el_campo_de_un_json_invalido(tmp_path: Path) -> None:
     ]
 
 
-def test_rechaza_kind_desconocido(tmp_path: Path) -> None:
-    # Negativo: todo ataque es un punto (ADR 0033). Un trazo se rechaza al cargar, por
-    # su campo.
+def json_con_arma(tmp_path: Path, cambio: dict[str, object]) -> Path:
+    """Un `balance.json` como el real, con `cambio` sobre los campos de `weapon`."""
     data = dump(BALANCE)
     assert isinstance(data, dict)
     weapon = data["weapon"]
     assert isinstance(weapon, dict)
-    weapon["kind"] = "trace"
-    roto = tmp_path / "balance.json"
-    roto.write_text(json.dumps(data), encoding="utf-8")
+    weapon.update(cambio)
+    path = tmp_path / "balance.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_aim_desconocido_nombra_su_campo(tmp_path: Path) -> None:
+    # Negativo (Confirmación del ADR 0034): un `aim` que no se construye no carga, y el
+    # error nombra su ruta. Apuntar con tu movimiento (N7) quedó fuera del catálogo.
+    weapon = dump(BALANCE.weapon)
+    assert isinstance(weapon, dict)
+    birth = weapon["birth"]
+    assert isinstance(birth, dict)
+    roto = json_con_arma(tmp_path, {"birth": birth | {"aim": {"kind": "motion"}}})
     [linea] = check(roto)
-    assert linea == (
-        'balance.json: weapon.kind: se esperaba uno de: projectile, llegó "trace"'
-    )
+    assert linea.startswith("balance.json: weapon.birth.aim.kind: se esperaba uno de")
+    assert linea.endswith('llegó "motion"')
+
+
+def test_el_punto_tiene_la_forma_por_momentos() -> None:
+    # La función base del ADR 0034: un avance por `û` de grado 1, y una espera fija.
+    [avance] = BALANCE.weapon.path
+    assert isinstance(avance, AdvanceTerm)
+    assert avance.axis == "along"
+    assert len(avance.coefficients) == 2
+    assert isinstance(BALANCE.weapon.birth.cadence, CooldownCadence)
+
+
+def test_frame_ya_no_existe(tmp_path: Path) -> None:
+    # Negativo: el marco polar desaparece como campo (ADR 0034).
+    roto = json_con_arma(tmp_path, {"frame": "polar"})
+    assert check(roto) == ["balance.json: weapon.frame: sobra el campo"]
 
 
 def test_chequeo_con_un_json_que_no_es_json(tmp_path: Path) -> None:
@@ -134,12 +166,16 @@ def test_chequeo_con_un_json_que_no_es_json(tmp_path: Path) -> None:
 def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
     destino = tmp_path / "balance.json"
     export_json(destino)
-    assert json.loads(destino.read_text(encoding="utf-8")) == {
+    escrito = json.loads(destino.read_text(encoding="utf-8"))
+    cartas = escrito.pop("cards")
+    assert escrito == {
         "player": {
             "speed": 240.0,
             "radius": 12.0,
             "charge": -14.0,
         },
+        "rings": {"spacing": 7.0, "invulnerability": 1.2},
+        "burst": {"radius": 190.0, "growth": 0.25, "speed": 420.0, "mass": 12.0},
         "charges": {
             "k": 171000.0,
             "cutoff": 150.0,
@@ -453,6 +489,8 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
                 ],
                 "split_into": "",
             },
+            # El jefe es largo; basta con que salga entero y en su lugar.
+            "boss": dump(BALANCE.enemies["boss"]),
         },
         "spawning": {
             "distance": 800.0,
@@ -478,18 +516,23 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
         },
         "weapon": {
             "title": "Punto",
-            "kind": "projectile",
-            "frame": "cartesian",
-            "aim": "nearest",
-            "advance": {"coefficient": 300.0, "degree": 1},
-            "harmonics": [],
-            "spin": 0.0,
-            "copies": 1,
-            "mirror": False,
-            "parallel": 0.0,
-            "payload": {"size": 0.0, "lines": 1, "pierce": 0},
-            "cooldown": 0.6,
+            "birth": {
+                "aim": {"kind": "ranked", "order": "nearest"},
+                "cadence": {"kind": "cooldown", "seconds": 0.35},
+                "origin": {"kind": "player"},
+                "spread": {"kind": "single"},
+                "copies": [],
+            },
+            "path": [
+                {"kind": "advance", "axis": "along", "coefficients": [0.0, 450.0]}
+            ],
+            "anchor": {"kind": "birth"},
+            "hit": [],
+            "end": {"kind": "vanish"},
+            "trail": {"gap": 0.0, "lifetime": 2.0},
+            "payload": {"size": 6.0, "growth": 0.0, "lines": 1},
             "reach": 700.0,
+            "lifetime": 0.0,
             "tau": 0.5,
         },
         "enemy_bullet": {"speed": 330.0, "radius": 4.0},
@@ -497,8 +540,8 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
         "experience": {
             "charge": 3.0,
             "friction": 3.0,
-            "base": 6.0,
-            "exponent": 1.5,
+            "base": 1.5,
+            "exponent": 1.1,
         },
         "level_up": {
             "freeze_steps": 12,
@@ -507,81 +550,23 @@ def test_exportar_escribe_el_balance(tmp_path: Path) -> None:
             "rerolls": 1,
             "banishes": 1,
         },
-        "cards": {
-            "point_speed": {
-                "title": "Acelerar el punto",
-                "symbol": "v × 1,25",
-                "family": "knob",
-                "weapons": [],
-                "change": {
-                    "kind": "knob",
-                    "field": "advance.coefficient",
-                    "op": "mul",
-                    "values": [1.25],
-                },
-                "shape": False,
-            },
-            "point_cooldown": {
-                "title": "Disparar más seguido",
-                "symbol": "cooldown × 0,8",
-                "family": "knob",
-                "weapons": [],
-                "change": {
-                    "kind": "knob",
-                    "field": "cooldown",
-                    "op": "mul",
-                    "values": [0.8],
-                },
-                "shape": False,
-            },
-            "player_speed": {
-                "title": "Moverte más rápido",
-                "symbol": "speed × 1,1",
-                "family": "player",
-                "weapons": [],
-                "change": {
-                    "kind": "player",
-                    "field": "speed",
-                    "op": "mul",
-                    "values": [1.1],
-                },
-                "shape": False,
-            },
-            "player_radius": {
-                "title": "Achicar tu círculo",
-                "symbol": "r × 0,9",
-                "family": "player",
-                "weapons": [],
-                "change": {
-                    "kind": "player",
-                    "field": "radius",
-                    "op": "mul",
-                    "values": [0.9],
-                },
-                "shape": False,
-            },
-            "player_charge": {
-                "title": "Cargarte más",
-                "symbol": "q × 1,25",
-                "family": "player",
-                "weapons": [],
-                "change": {
-                    "kind": "player",
-                    "field": "charge",
-                    "op": "mul",
-                    "values": [1.25],
-                },
-                "shape": False,
-            },
-            "new_weapon": {
-                "title": "Sumar otro punto",
-                "symbol": "+ f",
-                "family": "weapon",
-                "weapons": [],
-                "change": {"kind": "weapon"},
-                "shape": True,
-            },
+    }
+    # Las tarjetas crecen con cada grupo del catálogo de mejoras: se comparan con
+    # `dump`, y una queda escrita a mano para fijar su forma en el JSON.
+    assert cartas == dump(BALANCE.cards)
+    assert cartas["spread_rotated"] == {
+        "title": "Repartir en la vuelta",
+        "symbol": "R(2π/n)",
+        "family": "rule",
+        "weapons": [],
+        "change": {
+            "kind": "set",
+            "value": {"kind": "rotated", "count": 2},
+            "field": "count",
+            "values": [2.0, 3.0, 4.0],
+            "lifetime": 0.0,
         },
+        "price": {"kind": "budget", "factor": 1.06},
     }
 
 
@@ -671,6 +656,8 @@ def test_el_giro_cabe_en_la_cota_del_golpe(nombre: str) -> None:
     sorted(n for n, spec in BALANCE.enemies.items() if not spec.phantom),
 )
 def test_el_nucleo_alcanza_antes_del_corte(nombre: str) -> None:
-    # La grilla busca vecinos hasta `cutoff`: si el núcleo alcanzara más lejos, no lo vería.
-    radius = BALANCE.enemies[nombre].radius
-    assert BALANCE.charges.core_reach * 2 * radius < BALANCE.charges.cutoff
+    # La grilla busca vecinos hasta `cutoff`. Uno con un núcleo más largo se revisa contra
+    # todos (`step_swarm`), así que tiene que venir solo: muchos harían lento el paso.
+    spec = BALANCE.enemies[nombre]
+    reach = BALANCE.charges.core_reach * 2 * spec.radius
+    assert reach < BALANCE.charges.cutoff or spec.solitary

@@ -13,9 +13,10 @@ from dataclasses import dataclass
 
 from pygame.math import Vector2
 
-from circlebh.audio.rhythm import SIXTEENTHS, euclid
-from circlebh.balance import Shape, WeaponSpec
+from circlebh.balance import RhythmCadence, Shape, WeaponSpec
+from circlebh.world.birth import points_per_shot
 from circlebh.world.enemy import Enemy
+from circlebh.world.euclid import SIXTEENTHS, euclid
 
 MAX_LOOPS = 3
 """Cuántos enemigos tienen loop: los más cercanos. Los demás solo suben la intensidad."""
@@ -125,10 +126,16 @@ def weapon_note(s: int, voicing: tuple[int, ...]) -> int:
 
 def weapon_pattern(spec: WeaponSpec, bar_seconds: float) -> list[bool]:
     """El loop de un arma en un compás de `bar_seconds`, desde su `spec` actual:
-    E(k, 16), con k = los disparos que caben en un compás, entre 1 y 16.
+    E(k, 16), con k = los puntos que suelta en un compás (los disparos que caben, por
+    los puntos de cada uno), entre 1 y 16.
 
     La voz sale del `spec` y no de la clase del arma, así que dos armas con el mismo
     `spec` suenan igual (ADR 0029).
     """
-    k = round(bar_seconds / spec.cooldown)
+    match spec.birth.cadence:
+        case RhythmCadence(hits=hits):
+            # N12: el arma al ritmo manda sobre la música, con su propio patrón.
+            k = hits
+        case cadence:
+            k = round(bar_seconds / cadence.seconds) * points_per_shot(spec)
     return euclid(max(1, min(SIXTEENTHS, k)), SIXTEENTHS)

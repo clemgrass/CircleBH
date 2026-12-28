@@ -10,12 +10,17 @@ una de las 8 vecinas. Basta revisar esas 9.
 import math
 from collections import defaultdict
 from collections.abc import Sequence
+from itertools import combinations, product
 
 from pygame.math import Vector2
 
 from circlebh.world.collisions import circles_touch
 
 type Cell = tuple[int, int]
+
+FORWARD: tuple[Cell, ...] = ((1, -1), (1, 0), (1, 1), (0, 1))
+"""La mitad de las 8 celdas vecinas. Las otras 4 son sus contrarias: cada par de celdas
+se revisa una vez, desde una de las dos (#84)."""
 
 
 class SpatialGrid:
@@ -42,14 +47,16 @@ class SpatialGrid:
             cells[self._cell(i, position)].append(i)
         found: set[tuple[int, int]] = set()
         for (cx, cy), members in cells.items():
-            for dx in (-1, 0, 1):
-                for dy in (-1, 0, 1):
-                    for j in cells.get((cx + dx, cy + dy), ()):
-                        for i in members:
-                            if i < j and circles_touch(
-                                positions[i], radii[i], positions[j], radii[j]
-                            ):
-                                found.add((i, j))
+            candidates = list(combinations(members, 2))
+            for dx, dy in FORWARD:
+                near = cells.get((cx + dx, cy + dy))
+                if near:
+                    candidates += product(members, near)
+            found.update(
+                (i, j) if i < j else (j, i)
+                for i, j in candidates
+                if circles_touch(positions[i], radii[i], positions[j], radii[j])
+            )
         return found
 
     def _cell(self, index: int, position: Vector2) -> Cell:

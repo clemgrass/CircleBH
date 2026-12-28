@@ -37,14 +37,38 @@ class Scenario:
     """Puntos de experiencia al empezar, como `(x, y, valor)` relativos al jugador."""
     inverted: bool = False
     """Si se ve con los colores invertidos, como `accessibility.invert_colors`."""
+    filter: str = ""
+    """El filtro con que se ve, como `visual.filter`. `""` usa el de la configuración."""
     hand_moves: tuple[tuple[float, HandCommand], ...] = ()
     """Órdenes que la demo da en cada mano, a los segundos indicados desde que se abre.
     Si ninguna elige, la demo elige al azar después de la última."""
+    cards: tuple[tuple[str, str, float], ...] = ()
+    """Tarjetas puestas al empezar, como `(tarjeta, arma, valor)`, en orden. Una de arma
+    nueva suma esa `fₖ`."""
 
 
 ORB_ROW = tuple((-120.0 + 60.0 * k, 90.0, 1.0 + 0.5 * k) for k in range(5))
 """Una fila de puntos que valen de 1 a 3, sobre el jugador: alcanzan para un nivel y un
 poco más."""
+
+
+CURVES: dict[str, tuple[tuple[str, str, float], ...]] = {
+    "punto": (),
+    "onda": (("wave_normal", "f1", 16.0), ("wave_wider", "f1", 1.25)),
+    "espiral": (("spin", "f1", 3.0),),
+    "rulos": (("loop", "f1", 20.0),),
+    "flor": (
+        ("spread_rotated", "f1", 4.0),
+        ("copy_mirror", "f1", 0.0),
+        ("spin", "f1", 3.0),
+    ),
+    "compuesta": (
+        ("spread_rotated", "f1", 3.0),
+        ("spin", "f1", 2.0),
+        ("wave_normal", "f1", 16.0),
+    ),
+}
+"""Las tarjetas de cada curva del README, puestas en `f₁`."""
 
 
 SCENARIOS: dict[str, Scenario] = {
@@ -262,6 +286,50 @@ SCENARIOS: dict[str, Scenario] = {
             armed=False,
         ),
         Scenario(
+            "anillos",
+            "El jugador quieto, sin armas, con tres anillos y la tarjeta del reventón, y"
+            " un anillo de hexágonos que llega: cada golpe rompe el anillo de afuera, que"
+            " crece y se los lleva, y el jugador parpadea mientras nada lo toca.",
+            pilot=False,
+            crowd=12,
+            crowd_spacing=150.0,
+            armed=False,
+            cards=(
+                ("ring", "", 1.0),
+                ("ring", "", 1.0),
+                ("ring", "", 1.0),
+                ("ring_burst", "", 1.0),
+            ),
+        ),
+        Scenario(
+            "jefe",
+            "El piloto se mueve, sin morir y con un arma mejorada, y la partida parte en"
+            " el jefe: avisa en sus bocas, dispara al ritmo, y cada capa que pierde sus"
+            " líneas se quiebra, suelta su cría y cambia su ataque (ADR 0036).",
+            pilot=True,
+            lethal=False,
+            section="jefe",
+            cards=(
+                ("spread_rotated", "f1", 3.0),
+                ("point_cooldown", "f1", 0.6),
+                ("pierce", "f1", 1.0),
+            ),
+        ),
+        Scenario(
+            "portada",
+            "El piloto se mueve, sin morir, con `f₁` en tres espirales y dos anillos, y la"
+            " partida parte en el modo infinito. Es la foto que abre el README.",
+            pilot=True,
+            lethal=False,
+            section="infinito",
+            cards=(
+                ("ring", "", 1.0),
+                ("ring", "", 1.0),
+                ("spread_rotated", "f1", 3.0),
+                ("spin", "f1", 2.0),
+            ),
+        ),
+        Scenario(
             "infinito",
             "El piloto se mueve, armado, y la partida parte en el modo infinito: el"
             " presupuesto crece hasta llenar el tope de cuerpos, y después sube el"
@@ -290,6 +358,103 @@ SCENARIOS: dict[str, Scenario] = {
             inverted=True,
         ),
         Scenario(
+            "nace",
+            "El jugador quieto, sin morir, rodeado por un anillo de hexágonos. `f₁`"
+            " reparte `C₄` por sectores, `f₂` riega con el ángulo áureo y `f₃` abre un"
+            " abanico de 5 con dos rieles en paralelo.",
+            pilot=False,
+            lethal=False,
+            crowd=19,
+            crowd_spacing=120.0,
+            cards=(
+                ("spread_sectors", "f1", 4.0),
+                ("new_weapon", "f2", 0.0),
+                ("aim_step", "f2", 2.399963229728653),
+                ("new_weapon", "f3", 0.0),
+                ("spread_fan", "f3", 5.0),
+                ("copy_parallel", "f3", 12.0),
+            ),
+        ),
+        Scenario(
+            "viaja",
+            "El jugador quieto, sin morir, frente a un grupo de hexágonos. `f₁` es una"
+            " espiral que ondula, `f₂` va y vuelve, `f₃` persigue y `f₄` deja un rastro.",
+            pilot=False,
+            lethal=False,
+            crowd=12,
+            crowd_center=(260.0, 0.0),
+            crowd_spacing=70.0,
+            cards=(
+                ("spin", "f1", 3.0),
+                ("wave_normal", "f1", 12.0),
+                ("new_weapon", "f2", 0.0),
+                ("boomerang", "f2", -90.0),
+                ("new_weapon", "f3", 0.0),
+                ("pursuit", "f3", 3.0),
+                ("new_weapon", "f4", 0.0),
+                ("trail", "f4", 0.15),
+            ),
+        ),
+        Scenario(
+            "pega",
+            "El jugador quieto, sin morir, frente a un grupo denso de hexágonos. `f₁` se"
+            " divide en 3, `f₂` rebota dos veces y `f₃` se queda orbitando.",
+            pilot=False,
+            lethal=False,
+            crowd=19,
+            crowd_center=(240.0, 0.0),
+            crowd_spacing=60.0,
+            cards=(
+                ("split", "f1", 3.0),
+                ("new_weapon", "f2", 0.0),
+                ("bounce", "f2", 2.0),
+                ("new_weapon", "f3", 0.0),
+                ("orbit", "f3", 3.0),
+            ),
+        ),
+        Scenario(
+            "fundido",
+            "El jugador quieto, sin morir, frente a una estrella anclada a 1000, más"
+            " lejos que el alcance (700): las balas del punto se apagan en su último"
+            " tramo, de 560 a 700, en vez de borrarse de golpe (#123).",
+            pilot=False,
+            lethal=False,
+            guest="star",
+            guest_at=(1000.0, 0.0),
+        ),
+        Scenario(
+            "termina",
+            "El jugador quieto, sin morir, frente a una estrella anclada a 1000, más"
+            " lejos que el alcance (700). `f₁` se apaga al final (#123), `f₂` estalla,"
+            " `f₃` vuelve y `f₄` reaparece por el otro lado.",
+            pilot=False,
+            lethal=False,
+            guest="star",
+            guest_at=(1000.0, 0.0),
+            cards=(
+                ("new_weapon", "f2", 0.0),
+                ("end_burst", "f2", 5.0),
+                ("new_weapon", "f3", 0.0),
+                ("end_return", "f3", 0.0),
+                ("new_weapon", "f4", 0.0),
+                ("end_wrap", "f4", 1.0),
+            ),
+        ),
+        Scenario(
+            "reverso",
+            "Como `mano`, con `f₁` ya en espiral que ondula y nace en `C₃`: la demo da"
+            " vuelta la primera tarjeta para ver su fórmula.",
+            pilot=False,
+            lethal=False,
+            orbs=ORB_ROW,
+            cards=(
+                ("spin", "f1", 3.0),
+                ("wave_normal", "f1", 12.0),
+                ("spread_rotated", "f1", 3.0),
+            ),
+            hand_moves=((0.6, "flip_up"), (2.4, "flip_down"), (2.8, "choose")),
+        ),
+        Scenario(
             "mano",
             "El jugador quieto, armado y sin morir, junta los cinco puntos y sube de"
             " nivel: el juego frena, se oscurece y suben tres tarjetas. La demo pasa"
@@ -304,6 +469,47 @@ SCENARIOS: dict[str, Scenario] = {
                 (2.2, "flip_down"),
                 (2.8, "choose"),
             ),
+        ),
+        Scenario(
+            "arranque",
+            "El piloto da vueltas entre hexágonos, sin morir, y sube de nivel: el mundo"
+            " frena, la demo elige, y el mundo vuelve de a poco a su velocidad (#124).",
+            pilot=True,
+            lethal=False,
+            crowd=12,
+            crowd_spacing=150.0,
+            # Vale un nivel entero, y está a un paso: la mano se abre al tiro.
+            orbs=((70.0, 0.0, 10.0),),
+            hand_moves=((0.5, "choose"),),
+        ),
+        *(
+            Scenario(
+                f"filtro-{name}",
+                "El piloto se mueve, armado y sin morir, entre pentágonos que le"
+                f" disparan y puntos de experiencia, con el filtro `{name}` (#78).",
+                pilot=True,
+                lethal=False,
+                crowd=7,
+                crowd_enemy="pentagon",
+                crowd_spacing=170.0,
+                orbs=ORB_ROW[:3],
+                filter=name,
+            )
+            for name in ("none", "neon", "pixel", "crt")
+        ),
+        *(
+            Scenario(
+                f"curva-{name}",
+                "El jugador quieto, sin morir, le dispara a una estrella fuera de la"
+                " vista: en pantalla queda solo el camino del punto. Es la foto del"
+                " README (ADR 0013).",
+                pilot=False,
+                lethal=False,
+                guest="star",
+                guest_at=(1000.0, 0.0),
+                cards=cards,
+            )
+            for name, cards in CURVES.items()
         ),
     ]
 }

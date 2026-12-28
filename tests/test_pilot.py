@@ -27,6 +27,7 @@ from circlebh.pilot import (
 )
 from circlebh.world.enemy import Enemy
 from circlebh.world.enemy_bullets import EnemyBullet
+from circlebh.world.experience import Orb
 from circlebh.world.game import World
 
 STEPS_PER_LAP = 4 * 60
@@ -72,8 +73,8 @@ def test_simulacion_reinicia_al_morir_con_la_semilla_siguiente() -> None:
     # La partida n usa `seed + n`, como la demo: cada partida terminada dura lo mismo
     # que una suelta con esa semilla. Con las semillas 1 a 4 las duraciones difieren,
     # así que repetir la misma semilla, o sortear otra, no pasa. La intro parte vacía, y
-    # una partida dura menos de un minuto: en 120 s caben más de dos.
-    durations = simulate(BALANCE, seconds=120.0, seed=1)
+    # las primeras dos partidas duran unos dos minutos: en 200 s caben más de dos.
+    durations = simulate(BALANCE, seconds=200.0, seed=1)
     assert len(durations) > 2
     terminadas = durations[:-1]
     assert terminadas == [hasta_morir(1 + n) for n in range(len(terminadas))]
@@ -135,15 +136,34 @@ def test_p1_huye_del_enemigo() -> None:
     assert intent.y == pytest.approx(0, abs=1e-9)
 
 
-def test_p1_la_bala_empuja_desde_donde_va_a_estar() -> None:
-    # La bala está a la derecha y baja a 500 u/s: en 0,3 s va a estar en (100, -150).
-    # El piloto huye de ese punto, no de donde está ahora.
+def test_p1_la_bala_empuja_desde_donde_pasa_mas_cerca() -> None:
+    # La bala está arriba a la derecha y baja: en 0,2 s pasa por (100, 0), que es su
+    # punto más cercano. El piloto huye de ahí, no de donde está ahora.
     world = mundo_vacio()
-    world.enemy_bullets = [EnemyBullet(Vector2(100, 0), Vector2(0, -500))]
+    world.enemy_bullets = [EnemyBullet(Vector2(100, 100), Vector2(0, -500))]
     intent = p1()(world)
-    away = (Vector2() - Vector2(100, -150)).normalize()
-    assert intent.x == pytest.approx(away.x)
-    assert intent.y == pytest.approx(away.y)
+    assert intent.x == pytest.approx(-1)
+    assert intent.y == pytest.approx(0, abs=1e-9)
+
+
+def test_p1_no_corre_delante_de_una_bala() -> None:
+    # Viene por detrás, a su misma rapidez y un poco corrida. Correr derecho no sirve:
+    # lo seguiría para siempre, y así dejaba atrás al jefe. Da un paso al lado.
+    world = mundo_vacio()
+    world.enemy_bullets = [EnemyBullet(Vector2(-150, 10), Vector2(240, 0))]
+    intent = p1()(world)
+    assert intent.x == pytest.approx(0, abs=1e-9)
+    assert intent.y == pytest.approx(-1)
+
+
+def test_p1_la_bala_que_no_alcanza_a_llegar_no_empuja() -> None:
+    # Viene desde abajo a la rapidez del jugador, y en el segundo que mira P1 le faltan
+    # 60 para llegar. Si empujara, P1 correría delante de ella sin fin: sigue su vuelta,
+    # que en el paso 0 va hacia la derecha.
+    world = mundo_vacio()
+    world.enemy_bullets = [EnemyBullet(Vector2(0, -300), Vector2(0, 240))]
+    intent = p1()(world)
+    assert intent == pilot_intent(world.steps)
 
 
 def test_p1_la_bala_empuja_mas_que_el_enemigo() -> None:
@@ -173,6 +193,115 @@ def test_p1_sin_enemigos_da_vueltas(sigma: float) -> None:
     assert p1(sigma)(world) == pilot_intent(world.steps)
 
 
+def test_p1_sin_peligro_rodea_al_enemigo_mas_cercano() -> None:
+    # Los dos están a raya. A un herido hay que buscarle el ángulo (decisión 18 de la
+    # 0.1.0): P1 da la vuelta al más cercano, y siempre lo ve de otro lado.
+    world = mundo_vacio()
+    world.enemies = [hexagono_en(0, -400), hexagono_en(300, 0)]
+    intent = p1()(world)
+    assert intent.x == pytest.approx(0, abs=1e-9)
+    assert intent.y == pytest.approx(-1)
+
+
+def test_p1_con_aire_huye_en_curva() -> None:
+    # Alguien lo sigue, pero todavía lejos: se aleja y a la vez lo rodea. Huyendo
+    # derecho, lo vería siempre del mismo lado.
+    world = mundo_vacio()
+    enemy = hexagono_en(0, 0)
+    enemy.position = Vector2(150 + enemy.radius + world.player.radius, 0)
+    world.enemies = [enemy]
+    intent = p1()(world)
+    assert intent.x < -0.5
+    assert intent.y < -0.5
+
+
+def test_p1_rodea_al_que_le_tapa_la_experiencia() -> None:
+    # El enemigo está justo entre P1 y la experiencia. Huir y volver por la misma línea
+    # lo dejaría ahí para siempre: tiene que dar la vuelta.
+    world = mundo_vacio()
+    enemy = hexagono_en(0, 0)
+    enemy.position = Vector2(150 + enemy.radius + world.player.radius, 0)
+    world.enemies = [enemy]
+    world.orbs = [Orb(Vector2(900, 0), 1.0)]
+    assert p1()(world).y < -0.5
+
+
+def test_p1_con_el_peligro_encima_huye_derecho() -> None:
+    # Borde: a menos de medio alcance, lo único que importa es alejarse.
+    world = mundo_vacio()
+    enemy = hexagono_en(0, 0)
+    enemy.position = Vector2(80 + enemy.radius + world.player.radius, 0)
+    world.enemies = [enemy]
+    intent = p1()(world)
+    assert intent.x == pytest.approx(-1)
+    assert intent.y == pytest.approx(0, abs=1e-9)
+
+
+def test_p1_no_rodea_a_un_fantasma() -> None:
+    # Al que no se le apunta no hay que buscarle el ángulo.
+    world = mundo_vacio()
+    phantom = replace(BALANCE.enemies["hexagon"], phantom=True)
+    world.enemies = [Enemy(phantom, Vector2(300, 0))]
+    assert p1()(world) == pilot_intent(world.steps)
+
+
+def test_p1_sin_peligro_va_a_la_experiencia_mas_cercana() -> None:
+    world = mundo_vacio()
+    world.orbs = [Orb(Vector2(900, 0), 1.0), Orb(Vector2(0, -400), 1.0)]
+    intent = p1()(world)
+    assert intent.x == pytest.approx(0, abs=1e-9)
+    assert intent.y == pytest.approx(-1)
+
+
+def test_p1_con_el_peligro_mas_cerca_huye_y_deja_la_experiencia() -> None:
+    # El punto está justo detrás del enemigo, así que ir a buscarlo es chocar.
+    world = mundo_vacio()
+    world.enemies = [hexagono_en(100, 0)]
+    world.orbs = [Orb(Vector2(200, 0), 1.0)]
+    assert p1()(world).x == pytest.approx(-1)
+
+
+def test_p1_se_corre_de_lo_que_embiste() -> None:
+    # Viene por la derecha, un poco más arriba: pasa sobre el jugador. Se corre hacia
+    # abajo, no hacia la izquierda, que es la línea de la embestida.
+    world = mundo_vacio()
+    enemy = hexagono_en(150, 30)
+    enemy.velocity = Vector2(-720, 0)
+    world.enemies = [enemy]
+    intent = p1()(world)
+    assert intent.x == pytest.approx(0, abs=1e-9)
+    assert intent.y == pytest.approx(-1)
+
+
+def test_p1_una_embestida_exacta_lo_corre_hacia_un_lado() -> None:
+    # Pasa justo por el centro: no hay un lado más lejos que el otro, y elige uno.
+    world = mundo_vacio()
+    enemy = hexagono_en(150, 0)
+    enemy.velocity = Vector2(-720, 0)
+    world.enemies = [enemy]
+    assert abs(p1()(world).y) == pytest.approx(1)
+
+
+def test_p1_dentro_de_una_figura_se_aleja_de_su_linea_mas_cercana() -> None:
+    # Dentro de la gran estrella, huir del centro sería chocar con sus líneas.
+    world = mundo_vacio()
+    star = Enemy(BALANCE.enemies["red_star"], Vector2())
+    world.enemies = [star]
+    a, b = star.lines()[0]
+    middle = (a + b) / 2
+    # A medio camino todavía cabe: la línea queda más lejos que su radio.
+    world.player.position = middle / 2
+    away = -middle.normalize()
+    assert p1()(world).dot(away) == pytest.approx(1, abs=0.05)
+
+
+def test_p1_experiencia_encima_no_falla() -> None:
+    # Un punto en el centro del jugador no tiene dirección: no tira.
+    world = mundo_vacio()
+    world.orbs = [Orb(Vector2(), 1.0)]
+    assert p1()(world) == pilot_intent(world.steps)
+
+
 def test_p1_lejos_no_empuja() -> None:
     world = mundo_vacio()
     world.enemies = [hexagono_en(10_000, 0)]
@@ -180,10 +309,11 @@ def test_p1_lejos_no_empuja() -> None:
 
 
 def test_p1_enemigo_encima_no_falla() -> None:
-    # Un enemigo justo en el centro del jugador no tiene dirección: no empuja. Otro,
-    # pegado al jugador, empuja con la distancia mínima y no con 1/0.
+    # El jugador justo en el centro de un enemigo no tiene hacia dónde: sus líneas
+    # empujan lo mismo por todos lados. Otro, encimado con el jugador, empuja con la
+    # distancia mínima y no con 1/0.
     world = mundo_vacio()
-    world.enemies = [hexagono_en(0, 0), hexagono_en(1, 0)]
+    world.enemies = [hexagono_en(0, 0), hexagono_en(20, 0)]
     intent = p1()(world)
     assert intent.x == pytest.approx(-1)
 

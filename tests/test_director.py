@@ -20,11 +20,13 @@ from circlebh.balance import (
     DirectorSpec,
     EndlessSpec,
     EnemySpec,
+    OvertimeSpec,
     SectionSpec,
     SeekSpec,
     SpawningSpec,
 )
 from circlebh.world.clock import STEP
+from circlebh.world.danger import NEUTRAL, danger_of
 from circlebh.world.director import (
     PHRASE_BARS,
     Director,
@@ -77,10 +79,11 @@ def seccion(
     )
 
 
-ESPEC_INFINITO = EndlessSpec(
-    doubling=4.0, step=0.5, speed_cap=1.5, cadence_cap=2.0, sides_cap=2.0
-)
+ESPEC_INFINITO = EndlessSpec(doubling=4.0, step=0.5, speed_cap=1.5)
 """Se duplica cada 4 compases, para que los tests del infinito sean cortos."""
+
+APURO = OvertimeSpec(patience=8.0, rise=2.0)
+"""Una oleada tiene 8 compases. Después, el peligro sube un nivel cada 2."""
 
 
 def tema(
@@ -88,9 +91,14 @@ def tema(
     bpm: float = 124.0,
     max_alive: int = 300,
     endless: EndlessSpec = ESPEC_INFINITO,
+    overtime: OvertimeSpec = APURO,
 ) -> DirectorSpec:
     return DirectorSpec(
-        bpm=bpm, max_alive=max_alive, sections=secciones, endless=endless
+        bpm=bpm,
+        max_alive=max_alive,
+        sections=secciones,
+        endless=endless,
+        overtime=overtime,
     )
 
 
@@ -328,6 +336,30 @@ def test_oleada_no_termina_con_uno_vivo() -> None:
     assert director.section_at(1000.0).name == "drop"
 
 
+@pytest.mark.parametrize("nivel", [1, 2, 5])
+def test_oleada_que_se_alarga_sube_el_peligro(nivel: int) -> None:
+    # Parte en el compás 4 y tiene 8 de paciencia: desde el 12, un nivel cada 2, con la
+    # misma escala del infinito (ADR 0041).
+    director, _ = limpiar_en(math.inf, 12.0 + 2.0 * nivel)
+    esperado = danger_of(nivel, ESPEC_INFINITO)
+    assert director.danger.speed == pytest.approx(esperado.speed, abs=0.01)
+    assert director.danger.cadence == pytest.approx(esperado.cadence, abs=0.01)
+    assert director.danger.speed > 1
+
+
+def test_oleada_dentro_de_su_paciencia_no_sube_el_peligro() -> None:
+    # Borde: justo antes de que se acabe la paciencia, todo sigue igual.
+    director, _ = limpiar_en(math.inf, 11.99)
+    assert director.danger == NEUTRAL
+
+
+def test_al_limpiar_la_oleada_el_peligro_vuelve_a_lo_normal() -> None:
+    # Negativo: el atraso se paga solo mientras dura. El respiro es un respiro.
+    director, _ = limpiar_en(20.0, 21.0)
+    assert not director.waiting
+    assert director.danger == NEUTRAL
+
+
 @pytest.mark.parametrize(
     ("limpia", "inicio"),
     [
@@ -392,7 +424,7 @@ def test_secciones_empiezan_en_una_frase_tras_la_oleada(data: st.DataObject) -> 
 
 def test_drops_del_balance_son_oleadas() -> None:
     kinds = {s.name: s.kind for s in BALANCE.director.sections}
-    assert kinds["drop_1"] == kinds["drop_2"] == "wave"
+    assert kinds["drop_1"] == kinds["drop_2"] == kinds["jefe"] == "wave"
 
 
 def test_las_siguientes_se_corren_lo_mismo() -> None:
@@ -667,14 +699,25 @@ def test_secciones_empiezan_en_una_frase() -> None:
             "endless.doubling",
         ),
         (
-            tema(infinito(), endless=replace(ESPEC_INFINITO, step=-1.0)),
+            # Con un escalón de 0, el peligro quedaría plano (ADR 0037).
+            tema(infinito(), endless=replace(ESPEC_INFINITO, step=0.0)),
             ENEMIGOS,
             "endless.step",
         ),
         (
-            tema(infinito(), endless=replace(ESPEC_INFINITO, speed_cap=0.5)),
+            tema(infinito(), endless=replace(ESPEC_INFINITO, speed_cap=1.0)),
             ENEMIGOS,
             "endless.speed_cap",
+        ),
+        (
+            tema(infinito(), overtime=replace(APURO, patience=-1.0)),
+            ENEMIGOS,
+            "overtime.patience",
+        ),
+        (
+            tema(infinito(), overtime=replace(APURO, rise=0.0)),
+            ENEMIGOS,
+            "overtime.rise",
         ),
         # Una formación que nunca cabe bajo el tope dejaría al infinito sin comprar.
         (
@@ -806,16 +849,16 @@ def test_lados_cargan_el_mazo() -> None:
     assert deck_weights(seccion_, enemigos, 1.0) == [1.0, 1.0]
 
 
-def test_infinito_empieza_al_limpiar_el_drop_2() -> None:
+def test_infinito_empieza_al_limpiar_al_jefe() -> None:
     spec = BALANCE.director
     director = Director(spec, BALANCE.enemies, SPAWNING, random.Random(1))
-    drop_2 = [s.name for s in spec.sections].index("drop_2")
+    jefe = [s.name for s in spec.sections].index("jefe")
     paso = 0
     while director.section.kind != "endless":
         paso += 1
         assert bar_at(paso, spec.bpm) < 200
         director.update(paso, wave_alive=False, bodies=0)
-    assert director.section_index == drop_2 + 1
+    assert director.section_index == jefe + 1
     assert director.section.name == "infinito"
     # Foco 6: empieza en una frase.
     frase = math.floor(bar_at(paso, spec.bpm) / PHRASE_BARS) * PHRASE_BARS

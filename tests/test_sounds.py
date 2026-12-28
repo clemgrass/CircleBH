@@ -12,6 +12,7 @@ from collections.abc import Sequence
 import pytest
 
 from circlebh.audio import sounds
+from circlebh.audio.harmony import A3, hz
 from circlebh.balance import CircleShape, StarPolygonShape
 
 
@@ -89,6 +90,23 @@ def test_sonidos_finitos_y_acotados() -> None:
     for sonido in todos_los_sonidos():
         assert len(sonido) > 0
         assert all(math.isfinite(x) and abs(x) <= 1.5 for x in sonido)
+
+
+def test_el_acorde_es_el_promedio_de_sus_notas() -> None:
+    # El filtro es lineal: filtrar la suma o sumar lo filtrado da lo mismo. Así, un
+    # acorde nuevo sale de notas ya calculadas (#67).
+    voicing = (0, 3, 7)
+    juntas = [0.0] * len(sounds.stab_note(0))
+    for semitones in voicing:
+        cruda = sounds._saw_pluck(hz(semitones + 12, A3), 0.3, 0.09)
+        juntas = [a + b / len(voicing) for a, b in zip(juntas, cruda, strict=True)]
+    esperado = sounds.lowpass(sounds.lowpass(juntas, 2200), 2200)
+    assert list(sounds.stab(voicing)) == pytest.approx(esperado, abs=1e-9)
+
+
+def test_un_acorde_sin_notas_da_error() -> None:
+    with pytest.raises(ValueError, match="sin notas"):
+        sounds.stab(())
 
 
 def test_mismo_sonido_dos_veces_es_igual_aunque_cambie_el_orden() -> None:

@@ -4,13 +4,20 @@ Corren en `poe check` y en la CI, no en `poe fast`.
 """
 
 import random
+from dataclasses import replace
 from itertools import combinations
 
 import pytest
 from pygame.math import Vector2
 
 from circlebh.balance import BALANCE
-from circlebh.pilot import simulate_dodging, simulate_worlds
+from circlebh.pilot import (
+    DodgingPilot,
+    choose_at_random,
+    simulate_dodging,
+    simulate_worlds,
+)
+from circlebh.world.director import start_from
 from circlebh.world.enemy import Enemy
 from circlebh.world.game import World
 from circlebh.world.swarm import lattice, step_swarm
@@ -47,6 +54,32 @@ def test_menos_sigma_vive_al_menos_lo_mismo() -> None:
     # ADR 0030, Confirmación: el error σ simula la habilidad. Si con menos error no vive
     # al menos lo mismo, σ no sirve para medir el balance.
     assert vida_media_p1(0.2) >= vida_media_p1(1.2)
+
+
+OLEADAS = [s.name for s in BALANCE.director.sections if s.kind == "wave"]
+COMPASES_DE_OLEADA = 64.0
+"""Cuánto puede durar a lo más una oleada, en compases: unos dos minutos. Lo normal es
+que dure menos de 20 (medido el 2026-12-26)."""
+
+
+@pytest.mark.simulacion
+@pytest.mark.parametrize("oleada", OLEADAS)
+def test_ninguna_oleada_queda_pegada(oleada: str) -> None:
+    # ADR 0030, Confirmación: una oleada se limpia o termina la partida. Parte en ella
+    # con el arma del inicio, que es el peor caso: nadie llega tan débil.
+    balance = replace(BALANCE, director=start_from(BALANCE.director, oleada))
+    pegadas = []
+    for seed in range(1, 5):
+        chooser = random.Random(seed)
+        pilot = DodgingPilot(0.2, chooser)
+        world = World(balance, random.Random(seed))
+        while not world.game_over and world.director.section.name == oleada:
+            choose_at_random(world, chooser)
+            world.update(pilot(world))
+            if world.elapsed > COMPASES_DE_OLEADA * world.bar_seconds:
+                pegadas.append(seed)
+                break
+    assert pegadas == []
 
 
 @pytest.mark.simulacion

@@ -25,6 +25,8 @@ class RunOptions:
     capture: tuple[float, ...]
     window: tuple[int, int]
     """Tamaño inicial de la ventana, o de las capturas, en píxeles."""
+    record: bool = False
+    """Si se graba cada partida que termines, para medirla (ADR 0030)."""
 
 
 def _seed(text: str) -> int:
@@ -83,7 +85,7 @@ def _window(text: str) -> tuple[int, int]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="circlebh",
-        description="Un survivors donde las armas son curvas matemáticas.",
+        description="Un survivors donde las armas son funciones matemáticas de un punto.",
     )
     parser.add_argument(
         "--demo", action="store_true", help="partida simulada, sin teclado"
@@ -120,6 +122,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ANCHOxALTO",
         help="tamaño inicial de la ventana, o de las capturas (por defecto: 1280x720)",
     )
+    parser.add_argument(
+        "--record",
+        action="store_true",
+        help="graba tus partidas en .capturas/grabaciones/, para medir el balance",
+    )
     return parser
 
 
@@ -129,6 +136,8 @@ def parse_args(argv: Sequence[str] | None = None) -> RunOptions:
     args = parser.parse_args(argv)
     if args.capture and not args.demo:
         parser.error("--capture exige --demo")
+    if args.record and args.demo:
+        parser.error("--record graba tus partidas: no va con --demo")
     # La semilla se elige fuera del juego; dentro, el azar sale solo de Random(seed) (ADR 0005).
     seed = args.seed if args.seed is not None else random_seed()
     return RunOptions(
@@ -139,4 +148,5 @@ def parse_args(argv: Sequence[str] | None = None) -> RunOptions:
         speed=args.speed,
         capture=args.capture,
         window=args.window,
+        record=args.record,
     )

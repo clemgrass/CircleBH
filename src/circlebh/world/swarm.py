@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from pygame.math import Vector2
 
 from circlebh.balance import ChargesSpec
+from circlebh.world.charges import pair_force
 from circlebh.world.collisions import circles_touch
 from circlebh.world.enemy import Enemy
 from circlebh.world.grid import SpatialGrid
@@ -30,32 +31,72 @@ def step_swarm(
     """Avanza un paso a los enemigos vivos, y devuelve cuántos pares corrigió la red de
     seguridad.
 
-    Los vecinos de cada uno son los que están a menos de `charges.cutoff`: con radio
-    `cutoff / 2` para todos, "se tocan" en la grilla justo a esa distancia.
-
     Los fantasmas no entran: los demás los atraviesan, sin fuerzas ni red de seguridad.
     """
     alive = [enemy for enemy in enemies if enemy.alive and not enemy.spec.phantom]
-    half = charges.cutoff / 2
-    pairs = SpatialGrid(charges.cutoff).pairs(
-        [enemy.position for enemy in alive], [half] * len(alive)
-    )
-    neighbors: list[list[Enemy]] = [[] for _ in alive]
-    # Ordenados, para que las sumas de cada uno vayan siempre en el mismo orden.
-    for i, j in sorted(pairs):
-        neighbors[i].append(alive[j])
-        neighbors[j].append(alive[i])
     accelerations = [
         enemy.acceleration(
-            Context(
-                player_position, player_velocity, player_charge, charges, neighbors[k]
-            )
+            Context(player_position, player_velocity, player_charge, charges, force)
         )
-        for k, enemy in enumerate(alive)
+        for enemy, force in zip(alive, neighbor_forces(alive, charges), strict=True)
     ]
     for enemy, acceleration in zip(alive, accelerations, strict=True):
         enemy.step(acceleration)
     return separate(alive, charges.cutoff)
+
+
+def neighbor_forces(enemies: Sequence[Enemy], charges: ChargesSpec) -> list[Vector2]:
+    """La suma de las fuerzas de sus vecinos sobre cada uno.
+
+    La fuerza de `j` sobre `i` es la contraria de la de `i` sobre `j` (tercera ley de
+    Newton), así que cada par se calcula una vez y se le da a los dos. Es la parte más
+    cara del paso: con 300 enemigos son unos 2800 pares (#84).
+    """
+    positions = [enemy.position for enemy in enemies]
+    radii = [enemy.radius for enemy in enemies]
+    # La carga se lee una vez: puede depender de sus acciones (decisión 57).
+    loads = [enemy.charge for enemy in enemies]
+    forces = [Vector2() for _ in enemies]
+    # Ordenados, para que las sumas de cada uno vayan siempre en el mismo orden.
+    for i, j in sorted(_neighbor_pairs(enemies, charges)):
+        force = pair_force(
+            positions[i] - positions[j],
+            loads[i],
+            loads[j],
+            radii[i] + radii[j],
+            charges,
+        )
+        forces[i] += force
+        forces[j] -= force
+    return forces
+
+
+def _neighbor_pairs(
+    enemies: Sequence[Enemy], charges: ChargesSpec
+) -> set[tuple[int, int]]:
+    """Los pares que se sienten, con `i < j`: los que están a menos de `charges.cutoff`.
+    Con radio `cutoff / 2` para todos, "se tocan" en la grilla justo a esa distancia.
+
+    El núcleo duro de un cuerpo grande, como el jefe, llega más lejos que el corte. Son
+    pocos, así que se revisan contra todos, como en `_close_pairs`."""
+    half = charges.cutoff / 2
+    found = SpatialGrid(charges.cutoff).pairs(
+        [enemy.position for enemy in enemies], [half] * len(enemies)
+    )
+    reach = charges.core_reach
+    big = [
+        i
+        for i, enemy in enumerate(enemies)
+        if reach * enemy.radius > charges.cutoff / 2
+    ]
+    for i in big:
+        a = enemies[i]
+        for j, b in enumerate(enemies):
+            if j != i and a.position.distance_to(b.position) < reach * (
+                a.radius + b.radius
+            ):
+                found.add((min(i, j), max(i, j)))
+    return found
 
 
 def separate(enemies: Sequence[Enemy], cell_size: float) -> int:
@@ -110,11 +151,13 @@ def _close_pairs(enemies: Sequence[Enemy], cell_size: float) -> set[tuple[int, i
     """
     small = [i for i, enemy in enumerate(enemies) if 2 * enemy.radius <= cell_size]
     big = [i for i, enemy in enumerate(enemies) if 2 * enemy.radius > cell_size]
+    radii = [enemies[i].radius for i in small]
+    # La celda más chica que sirve: el mayor diámetro. Con la del corte, cada una
+    # juntaría a decenas de enemigos que no se tocan (#84).
+    cell = 2 * max(radii, default=0) or cell_size
     found = {
         (small[a], small[b])
-        for a, b in SpatialGrid(cell_size).pairs(
-            [enemies[i].position for i in small], [enemies[i].radius for i in small]
-        )
+        for a, b in SpatialGrid(cell).pairs([enemies[i].position for i in small], radii)
     }
     for i in big:
         for j in range(len(enemies)):

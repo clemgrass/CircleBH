@@ -21,10 +21,13 @@ from pygame.math import Vector2
 
 from circlebh.balance import (
     ActionSpec,
+    BarragePhase,
+    BarrageSpec,
     ChargeSpec,
     DeliverSpec,
     EnemyBulletSpec,
     EnemySpec,
+    NestedShape,
     RegenerateSpec,
     SegmentShape,
     SpiralSpec,
@@ -34,6 +37,7 @@ from circlebh.balance import (
 from circlebh.world.clock import STEP
 from circlebh.world.collisions import segment_touches_circle
 from circlebh.world.enemy_bullets import EnemyBullet
+from circlebh.world.euclid import SIXTEENTHS, strikes
 from circlebh.world.events import Donate, Event, Regrow, Telegraph
 from circlebh.world.figures import line_vertices
 from circlebh.world.polygon import vertex
@@ -57,7 +61,10 @@ class ActionContext:
     bullet_spec: EnemyBulletSpec
     """Cómo son esas balas."""
     steps: int = 0
-    """El paso del mundo. Lo guarda la línea que vuelve, para su fundido."""
+    """El paso del mundo. Lo guarda la línea que vuelve, para su fundido, y con él el
+    jefe sabe en qué parte del compás va."""
+    bar_seconds: float = 2.0
+    """Cuánto dura un compás. El jefe dispara al ritmo."""
 
 
 class Action(ABC):
@@ -134,9 +141,7 @@ class Charge(Action):
     recta está tapada, no embiste y vuelve a observar.
     """
 
-    def __init__(self, spec: ChargeSpec, cadence: float = 1.0) -> None:
-        """Con `cadence` mayor que 1, se recupera antes: es el peligro del infinito. El
-        aviso y la embestida no cambian, para que se sigan pudiendo leer y esquivar."""
+    def __init__(self, spec: ChargeSpec) -> None:
         self.spec = spec
         self.state = ChargeState.WATCHING
         self.direction = Vector2()
@@ -144,9 +149,9 @@ class Charge(Action):
         self._durations = {
             ChargeState.TELEGRAPHING: steps_of(spec.telegraph),
             ChargeState.CHARGING: steps_of(spec.duration),
-            ChargeState.RECOVERING: steps_of(spec.cooldown / cadence),
+            ChargeState.RECOVERING: steps_of(spec.cooldown),
         }
-        self._left = 0
+        self._left = 0.0
         """Los pasos que le quedan a la etapa, contando el actual."""
         self._velocity: Vector2 | None = None
         self._omega: float | None = None
@@ -171,7 +176,10 @@ class Charge(Action):
     def _advance(self, enemy: Enemy, context: ActionContext) -> list[Event]:
         """Cuenta los pasos de la etapa y pasa a la siguiente cuando se acaban."""
         if self.state is not ChargeState.WATCHING:
-            self._left -= 1
+            # Solo la recuperación corre con la cadencia del peligro: el aviso y la
+            # embestida duran siempre lo mismo, para poder leerlos y esquivarlos.
+            recovering = self.state is ChargeState.RECOVERING
+            self._left -= enemy.danger.cadence if recovering else 1
             if self._left > 0:
                 return []
             if self.state is ChargeState.TELEGRAPHING:
@@ -225,7 +233,7 @@ class Charge(Action):
         n = self._durations[ChargeState.TELEGRAPHING]
         k = n - self._left
 
-        def x(step: int) -> float:
+        def x(step: float) -> float:
             return self.spec.recoil * math.sin(math.pi / 2 * step / n)
 
         return (x(k + 1) - x(k)) / STEP
@@ -308,18 +316,16 @@ class Volley(Action):
     deja un brazo de la espiral de Arquímedes `r = (v/ω)·θ` (decisiones 31 a 33).
     """
 
-    def __init__(self, spec: VolleySpec, cadence: float = 1.0) -> None:
-        """Con `cadence` mayor que 1, se recupera antes: es el peligro del infinito. El
-        aviso y la ráfaga no cambian."""
+    def __init__(self, spec: VolleySpec) -> None:
         self.spec = spec
         self.state = VolleyState.WATCHING
         self._interval = steps_of(spec.interval)
         self._durations = {
             VolleyState.TELEGRAPHING: steps_of(spec.telegraph),
             VolleyState.FIRING: spec.shots * self._interval,
-            VolleyState.RECOVERING: steps_of(spec.cooldown / cadence),
+            VolleyState.RECOVERING: steps_of(spec.cooldown),
         }
-        self._left = 0
+        self._left = 0.0
         """Los pasos que le quedan a la etapa, contando el actual."""
 
     @property
@@ -328,7 +334,9 @@ class Volley(Action):
 
     def update(self, enemy: Enemy, context: ActionContext) -> list[Event]:
         if self.state is not VolleyState.WATCHING:
-            self._left -= 1
+            # Solo la recuperación corre con la cadencia del peligro.
+            recovering = self.state is VolleyState.RECOVERING
+            self._left -= enemy.danger.cadence if recovering else 1
             if self._left > 0:
                 if self.state is VolleyState.FIRING and self._salvo_due():
                     if self._in_range(enemy, context):
@@ -520,8 +528,7 @@ class Regenerate(Action):
         self._left = max(0, self._left - 1)
         if self._left == 0:
             if enemy.wounded:
-                missing = set(range(enemy.spec.shape.line_count)) - set(enemy.edges)
-                k = min(missing)
+                k = min(enemy.missing)
                 enemy.restore_edge(k, context.steps)
                 events.append(Regrow(enemy, k))
                 self._left = self._interval
@@ -591,14 +598,154 @@ class Deliver(Action):
         return []
 
 
+class BarrageState(Enum):
+    RESTING = auto()
+    """Calla. Lo mueven sus patrones y gira."""
+    WARNING = auto()
+    """Avisa: deja de girar y muestra por dónde van a salir las balas."""
+    FIRING = auto()
+    """Dispara en cada golpe de su ritmo."""
+
+
+class Barrage(Action):
+    """El ataque del jefe: calla, avisa y dispara una ronda al ritmo de la música, y
+    vuelve a empezar (ADR 0036).
+
+    Cada capa quebrada lo pasa a la fase siguiente, que parte callada: el silencio y el
+    aviso dejan leer lo que viene. En el golpe número `n` de la ronda salen `arms` balas
+    a `θ + turn·n + 2πj/arms`, con `θ` el ángulo del jefe. Con `mirror`, salen también
+    las de `θ − turn·n`: el mismo abanico, girado al revés.
+    """
+
+    def __init__(self, spec: BarrageSpec) -> None:
+        self.spec = spec
+        self.state = BarrageState.RESTING
+        self._phase = 0
+        self._left = spec.phases[0].rest
+        """Los compases que le quedan a la etapa."""
+        self._strikes = 0
+        """Cuántos golpes van en la ronda."""
+
+    @property
+    def omega(self) -> float | None:
+        return 0.0 if self.state is BarrageState.WARNING else None
+
+    @property
+    def phase(self) -> BarragePhase:
+        """La fase en curso."""
+        return self.spec.phases[self._phase]
+
+    @property
+    def warned(self) -> float:
+        """Cuánto lleva del aviso, de 0 a 1. Fuera del aviso, 0."""
+        if self.state is not BarrageState.WARNING:
+            return 0.0
+        return min(1.0, max(0.0, 1 - self._left / self.spec.warning))
+
+    def update(self, enemy: Enemy, context: ActionContext) -> list[Event]:
+        phase = min(enemy.broken, len(self.spec.phases) - 1)
+        if phase != self._phase:
+            self._phase = phase
+            self._enter(BarrageState.RESTING)
+        # Solo el silencio corre con la cadencia del peligro: el aviso siempre dura lo
+        # mismo, y la ronda va con la música.
+        resting = self.state is BarrageState.RESTING
+        rate = enemy.danger.cadence if resting else 1.0
+        self._left -= rate * STEP / context.bar_seconds
+        events: list[Event] = []
+        if self._left <= 0:
+            match self.state:
+                case BarrageState.RESTING:
+                    if self._in_range(enemy, context):
+                        self._enter(BarrageState.WARNING)
+                        events.append(Telegraph(enemy))
+                case BarrageState.WARNING:
+                    self._enter(BarrageState.FIRING)
+                case BarrageState.FIRING:
+                    self._enter(BarrageState.RESTING)
+        if self.state is BarrageState.FIRING and strikes(
+            self.phase.hits, context.steps, context.bar_seconds
+        ):
+            self._fire(enemy, context)
+        return events
+
+    def muzzles(self, enemy: Enemy) -> list[Vector2]:
+        """De dónde saldrían las balas del golpe siguiente, en el plano: repartidas en
+        el borde de la capa de más afuera que sigue en pie."""
+        shape = enemy.spec.shape
+        scale = 1.0
+        if isinstance(shape, NestedShape) and enemy.standing:
+            scale = shape.layers[min(enemy.standing)].scale
+        center = enemy.position + rotate(enemy.offset, enemy.angle)
+        turn = self.phase.turn * self._strikes
+        turns = [turn, -turn] if self.phase.mirror and turn != 0 else [turn]
+        arms = self.phase.arms
+        return [
+            center
+            + Vector2(enemy.spec.radius * scale, 0).rotate_rad(
+                enemy.angle + side + math.tau * j / arms
+            )
+            for side in turns
+            for j in range(arms)
+        ]
+
+    def _fire(self, enemy: Enemy, context: ActionContext) -> None:
+        """Un golpe: una bala desde cada boca, hacia afuera del centro de la figura."""
+        center = enemy.position + rotate(enemy.offset, enemy.angle)
+        for muzzle in self.muzzles(enemy):
+            if muzzle.distance_to(context.player_position) < self.spec.clearance:
+                continue
+            velocity = (muzzle - center).normalize() * self.spec.speed
+            context.bullets.append(EnemyBullet(muzzle, velocity))
+        self._strikes += 1
+
+    def _in_range(self, enemy: Enemy, context: ActionContext) -> bool:
+        distance = enemy.position.distance_to(context.player_position)
+        return distance <= self.spec.max_distance
+
+    def _enter(self, state: BarrageState) -> None:
+        self.state = state
+        self._strikes = 0
+        self._left = {
+            BarrageState.RESTING: self.phase.rest,
+            BarrageState.WARNING: self.spec.warning,
+            BarrageState.FIRING: self.phase.bars,
+        }[state]
+
+
+def check_barrage(name: str, action: BarrageSpec) -> None:
+    """Rechaza un ataque de jefe que no dispararía, que no avisa o que rompería la
+    partida al llegar a una fase, nombrando el campo."""
+    where = f"enemies.{name}.actions.barrage"
+    if not action.phases:
+        raise ValueError(f"{where}.phases: necesita al menos una fase")
+    for field in ("speed", "warning", "max_distance"):
+        if getattr(action, field) <= 0:
+            raise ValueError(f"{where}.{field}: tiene que ser mayor que 0")
+    for index, phase in enumerate(action.phases):
+        if phase.arms < 1 or phase.bars <= 0 or phase.rest < 0:
+            raise ValueError(
+                f"{where}.phases[{index}]: necesita arms ≥ 1, bars > 0 y rest ≥ 0, no"
+                f" {phase}"
+            )
+        if not 1 <= phase.hits <= SIXTEENTHS:
+            raise ValueError(
+                f"{where}.phases[{index}].hits: son golpes de un compás de"
+                f" {SIXTEENTHS}, no {phase.hits}"
+            )
+
+
 def check_actions(enemies: Mapping[str, EnemySpec]) -> None:
     """Rechaza al crear el mundo una espiral que no se acerca (`decay ≤ 0`), que no
     gira (`angular_speed = 0`), que no cruza (`cross_speed ≤ 0`) o que no carga
-    (`carry_speed ≤ 0` o `carry_radius ≤ 0`), nombrando a su enemigo."""
+    (`carry_speed ≤ 0` o `carry_radius ≤ 0`), nombrando a su enemigo. También revisa la
+    línea que suelta el médico y el ataque del jefe."""
     for name, spec in enemies.items():
         for action in spec.actions:
             if isinstance(action, RegenerateSpec):
                 check_stray(name, action, enemies)
+            if isinstance(action, BarrageSpec):
+                check_barrage(name, action)
             if isinstance(action, SpiralSpec) and (
                 action.decay <= 0
                 or action.angular_speed == 0
@@ -629,20 +776,21 @@ def check_stray(
         )
 
 
-def make_action(spec: ActionSpec, cadence: float = 1.0) -> Action:
-    """La instancia de la acción que describe `spec`, nueva para cada enemigo. La
-    `cadence` del peligro solo cambia a los ataques: la embestida y la ráfaga."""
+def make_action(spec: ActionSpec) -> Action:
+    """La instancia de la acción que describe `spec`, nueva para cada enemigo."""
     match spec:
         case ChargeSpec():
-            return Charge(spec, cadence)
+            return Charge(spec)
         case VolleySpec():
-            return Volley(spec, cadence)
+            return Volley(spec)
         case SpiralSpec():
             return Spiral(spec)
         case RegenerateSpec():
             return Regenerate(spec)
         case DeliverSpec():
             return Deliver(spec)
+        case BarrageSpec():
+            return Barrage(spec)
 
 
 def step_actions(
@@ -652,9 +800,11 @@ def step_actions(
     bullets: list[EnemyBullet],
     bullet_spec: EnemyBulletSpec,
     steps: int = 0,
+    bar_seconds: float = 2.0,
 ) -> list[Event]:
     """Avanza un paso las acciones de todos los enemigos vivos, y devuelve sus eventos.
-    Las balas que disparen quedan en `bullets`, y `steps` es el paso del mundo.
+    Las balas que disparen quedan en `bullets`, `steps` es el paso del mundo y
+    `bar_seconds`, lo que dura un compás.
 
     Van en el orden de la lista, que es el de aparición: así, lo que sacan de `rng` es
     siempre lo mismo con la misma semilla.
@@ -662,7 +812,7 @@ def step_actions(
     Los fantasmas no cuentan: los demás los atraviesan, así que no tapan una recta."""
     alive = [enemy for enemy in enemies if enemy.alive and not enemy.spec.phantom]
     context = ActionContext(
-        Vector2(player_position), alive, rng, bullets, bullet_spec, steps
+        Vector2(player_position), alive, rng, bullets, bullet_spec, steps, bar_seconds
     )
     events: list[Event] = []
     for enemy in alive:

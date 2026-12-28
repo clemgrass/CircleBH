@@ -1,11 +1,14 @@
-"""Mide los milisegundos por paso de `World.update` en dos escenarios cargados (ADR 0006).
+"""Mide los milisegundos por paso de `World.update` en escenarios cargados (ADR 0006).
 
 - **enjambre:** 300 hexágonos apretados alrededor del jugador quieto (ADR 0021).
-- **jefe:** un enemigo de 100 líneas, solo y al alcance del arma, para medir las balas
-  contra muchas líneas (ADR 0020).
+- **jefe:** el del balance, solo y al alcance del arma, para medir las balas contra
+  muchas líneas y su ataque (ADR 0020 y 0036).
 - **infinito:** `max_alive` cuerpos del mazo del infinito, con sus ataques, que es lo
   que fija el tope (decisión 73).
-- **infinito-tope:** lo mismo, con la velocidad y la cadencia en su tope.
+- **infinito-tarde:** lo mismo, con la rapidez en su tope y el triple de cadencia, que
+  crece sin tope (ADR 0037).
+- **arsenal:** el infinito contra cuatro armas muy mejoradas, con cientos de balas a la
+  vez (ADR 0040).
 
 En todos, el arma dispara, el contacto no termina la partida y no aparecen enemigos
 nuevos, así que se mide siempre lo mismo. La meta es menos de 16,6 ms por paso: 60 FPS.
@@ -22,12 +25,21 @@ from dataclasses import replace
 
 from pygame.math import Vector2
 
-from circlebh.balance import BALANCE, StarPolygonShape
+from circlebh.balance import (
+    BALANCE,
+    CooldownCadence,
+    EnemyPrice,
+    HarmonicTerm,
+    PierceHit,
+    RotatedSpread,
+    StarPolygonShape,
+)
 from circlebh.world.danger import NEUTRAL, Danger
 from circlebh.world.director import body_weight, deck_weights
 from circlebh.world.enemy import Enemy
 from circlebh.world.game import World
 from circlebh.world.swarm import lattice
+from circlebh.world.weapons import ProjectileWeapon
 
 WARMUP_STEPS = 60
 MEASURED_STEPS = 600
@@ -36,15 +48,19 @@ ENDLESS_SPACING = 100.0
 """La separación de la red del infinito: más que el núcleo duro entre los más grandes,
 dos estrellas (`1,2 · (40 + 40) = 96`), para que nadie nazca encimado."""
 
+LATE = Danger(BALANCE.director.endless.speed_cap, 3.0, 1.0)
+"""El peligro de un infinito largo."""
+
 QUIET = replace(
     BALANCE,
     director=replace(
         BALANCE.director,
         sections=(replace(BALANCE.director.sections[0], deck=()),),
     ),
+    experience=replace(BALANCE.experience, base=1e9),
 )
 """El balance real, sin apariciones durante la medición: un director sin mazo no
-compra."""
+compra. Y sin subir de nivel: con la mano abierta el mundo se detiene."""
 
 
 def swarm_world() -> World:
@@ -56,17 +72,9 @@ def swarm_world() -> World:
 
 
 def boss_world() -> World:
-    """Un enemigo quieto de 100 líneas a 300 unidades: el único blanco del arma."""
+    """El jefe del balance a 300 unidades, con sus 300 líneas y su ataque (ADR 0036)."""
     world = World(QUIET, random.Random(1), lethal=False)
-    hexagon = QUIET.enemies["hexagon"]
-    boss = replace(
-        hexagon,
-        shape=StarPolygonShape(vertices=100, steps=(1,)),
-        radius=200.0,
-        charge_per_line=0.0,
-        patterns=(),
-    )
-    world.enemies = [Enemy(boss, Vector2(300, 0))]
+    world.enemies = [Enemy(QUIET.enemies["boss"], Vector2(300, 0))]
     return world
 
 
@@ -97,6 +105,38 @@ def endless_world(danger: Danger) -> World:
     world.enemies = [
         Enemy(spec, p, danger) for spec, p in zip(specs, positions, strict=True)
     ]
+    # El mundo pone el peligro en cada paso, así que entra como un precio.
+    price = EnemyPrice("enemy", danger.speed, danger.cadence, danger.sides)
+    world.prices.add(price, 0.0)
+    return world
+
+
+def arsenal_world() -> World:
+    """El tope de cuerpos contra cuatro armas muy mejoradas: cada una reparte ocho puntos
+    por disparo, que ondulan, atraviesan y viven más de un segundo.
+
+    Los enemigos tienen 40 líneas para que aguanten toda la medición: con los del mazo,
+    el plano queda vacío en un segundo."""
+    world = World(QUIET, random.Random(1), lethal=False)
+    hexagon = QUIET.enemies["hexagon"]
+    sturdy = replace(hexagon, shape=StarPolygonShape(vertices=40, steps=(1,)))
+    positions = lattice(Vector2(), BALANCE.director.max_alive, ENDLESS_SPACING)
+    world.enemies = [Enemy(sturdy, position) for position in positions]
+    spec = BALANCE.weapon
+    spec = replace(
+        spec,
+        birth=replace(
+            spec.birth,
+            cadence=CooldownCadence("cooldown", 0.15),
+            spread=RotatedSpread("rotated", 8),
+        ),
+        path=(*spec.path, HarmonicTerm("harmonic", "normal", 30.0, 8.0, 0.0)),
+        hit=(PierceHit("pierce", 8),),
+    )
+    for rank in range(4):
+        name = f"f{rank + 1}"
+        world.arsenal[name] = ProjectileWeapon(spec, rank)
+        world.taken[name] = ()
     return world
 
 
@@ -115,13 +155,12 @@ def measure(make_world: Callable[[], World]) -> tuple[float, float]:
 
 def main() -> int:
     ok = True
-    endless = BALANCE.director.endless
-    capped = Danger(endless.speed_cap, endless.cadence_cap, 1.0)
     cases: list[tuple[str, Callable[[], World]]] = [
         ("enjambre", swarm_world),
         ("jefe", boss_world),
         ("infinito", lambda: endless_world(NEUTRAL)),
-        ("infinito-tope", lambda: endless_world(capped)),
+        ("infinito-tarde", lambda: endless_world(LATE)),
+        ("arsenal", arsenal_world),
     ]
     for name, make_world in cases:
         mean, p95 = measure(make_world)
